@@ -63,8 +63,36 @@ flutter test
 - 示例冒烟 → `example/test/widget_test.dart`（渲染两张图、点图例、切换暗色主题）。
 - 修 bug 先补能复现的失败测试；新功能在其归属层补测试。
 
-## Git 与发布
+## Git 规范
 
-- `main` 是唯一长期分支，改动小步直接提交到 `main`；一次提交只做一件事，信息格式 `<type>: <summary>`（`feat` / `fix` / `refactor` / `test` / `docs` / `chore` / `ci`），正文说明动机。
-- 提交前用 `git status` 与 `git diff --staged` 复核。`.gitignore` 已覆盖 `**/build/`、`example/build/`、`.dart_tool/`、`*.lock`；不提交构建产物、`.env`、密钥或凭据。
-- 当前版本 `0.1.0`，没有 tag 与发布记录。发版（改版本号、打 tag、推送、发布 pub.dev）前先得到维护者确认，并同步 `pubspec.yaml`、`CHANGELOG.md` 与 tag。
+### 分支
+
+- `main` 始终可发布，只接受经评审的 PR 合入。所有改动（包括文档与 CI 配置）都从最新 `main` 切出的短分支发起，不直接 push 到 `main`。
+- 分支命名 `<type>/<kebab-case-描述>`，`<type>` 取提交类型之一（见下）：`feat/legend-hit-test`、`fix/negative-bar-radius`、`docs/git-workflow`。
+- 一个分支只做一件事，尽量 1–3 天内合并；合并后删除来源分支。
+- 规范建立前的直接提交 `7751fa7`、`2d0a0e6`、`cdab320` 保留不改写历史，也不作为后续直接推送的先例。
+
+### 提交
+
+- 格式 `<type>(<scope>): <summary>`，`scope` 可选，取受影响模块或领域（如 `painter`、`layout`、`view`、`ci`）。`<type>` 取值：`feat` 新功能、`fix` 修复、`refactor` 不改变行为的重构、`test` 测试、`docs` 文档、`chore` 工程杂务、`ci` CI、`revert` 回滚。
+- `<summary>` 用英文、祈使句、小写开头、不超过 72 字符、结尾不加句号。正文用空行分隔，说明**为什么**与影响，可写中文或英文；关联 issue 用 `Closes #<编号>`。
+- 破坏性变更在 type 后加 `!`（如 `feat(view)!: ...`），并在正文写 `BREAKING CHANGE:` 说明迁移方式。
+- 每个提交只做一件事；提交前用 `git status` 与 `git diff --staged` 自查，不把无关重构或格式化混进功能提交。
+- 提交前必须在仓库根与 `example/` 跑通「改动的完成标准」；不通过的改动留在工作区修复，不提交、不推送。
+- 不提交构建产物、`.env`、密钥或凭据（`.gitignore` 已覆盖 `**/build/`、`example/build/`、`.dart_tool/`、`*.lock`）。怀疑泄露时立即告知维护者，不把敏感内容写进提交信息。
+- 重写历史只允许在自己的未合并分支上 `rebase` 并用 `--force-with-lease`；`main` 永不 force push，已共享的历史用 `git revert` 或后续 PR 修正。
+
+### Pull Request（变更请求）
+
+- 每个分支都要开 PR 才能进入 `main`；PR 标题沿用提交标题格式，Squash 合并后它就是 `main` 上的提交标题。未完成时可开 Draft PR。
+- PR 描述写清：改动内容与动机、关联 issue、验证方式（命令与结果）、风险与未覆盖部分。
+- 合入条件：CI 全绿；diff 已自查且不含无关改动或敏感信息；维护者已评审并明确同意。
+- 合入方式统一用 **Squash and merge**，保持 `main` 线性历史；合并后删除来源分支。
+- 合并前若 `main` 已前进，先在来源分支 `rebase main`（或合并 `main`）解决冲突并复跑门禁。
+- **AI 代理的边界**：代理可以切分支、提交、推送分支、开 PR、按评审反馈更新 PR，但不得自行批准或合并自己的 PR，也不得把改动直接推送到 `main`；必须等维护者在 PR 或对话中明确同意后才能合并。评审意见要逐条回应或修复后再请复评。
+
+### 版本与发布
+
+- 遵循语义化版本 `MAJOR.MINOR.PATCH`：`0.x` 阶段破坏性变更与新功能都升 `MINOR`，修复升 `PATCH`；`1.0.0` 之后按常规 SemVer。版本号以 `pubspec.yaml` 为准，`CHANGELOG.md` 按 `Added / Changed / Fixed / Removed / Security` 分组同步更新。
+- 发布用带注释的 tag `vX.Y.Z` 标记，只能从通过全部门禁的 `main` 提交打上，打上后不移动。当前版本 `0.1.0`，尚无 tag 或发布记录。
+- 发版（改版本号、打 tag、推送 tag、发布 pub.dev）前必须先得到维护者确认。
