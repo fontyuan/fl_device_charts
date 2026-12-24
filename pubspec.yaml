@@ -1,0 +1,27 @@
+name: fl_device_charts
+description: A lightweight, dependency-free Flutter chart package with an ECharts-like declarative API. Supports line and bar charts, animations, dataZoom, custom legend icons and tooltips.
+version: 0.1.0
+
+homepage: https://github.com/fontyuan/fl_device_charts
+repository: https://github.com/fontyuan/fl_device_charts
+issue_tracker: https://github.com/fontyuan/fl_device_charts/issues
+
+topics:
+  - charts
+  - data-visualization
+  - graph
+
+environment:
+  sdk: '>=3.1.0 <4.0.0'
+  flutter: '>=3.27.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:

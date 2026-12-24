@@ -1,0 +1,101 @@
+import 'package:fl_device_charts/fl_device_charts.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  group('formatAxisNumber', () {
+    test('formats plain numbers with thousand separators', () {
+      expect(formatAxisNumber(0), '0');
+      expect(formatAxisNumber(980), '980');
+      expect(formatAxisNumber(1200), '1,200');
+      expect(formatAxisNumber(12.5), '12.5');
+      expect(formatAxisNumber(-1500), '-1,500');
+    });
+
+    test('uses 万 and 亿 suffixes for large numbers', () {
+      expect(formatAxisNumber(10000), '1万');
+      expect(formatAxisNumber(12500), '1.25万');
+      expect(formatAxisNumber(100000000), '1亿');
+      expect(formatAxisNumber(123000000), '1.23亿');
+      expect(formatAxisNumber(-25000), '-2.5万');
+    });
+  });
+
+  group('buildValueAxisTicks', () {
+    test('produces nice ticks for positive data', () {
+      final ValueAxisTicks ticks = buildValueAxisTicks(
+        data: <double>[820, 932, 901, 934, 1290, 1330, 1320],
+        splitNumber: 5,
+      );
+      expect(ticks.min, 800);
+      expect(ticks.max, 1400);
+      expect(ticks.interval, 100);
+      expect(ticks.values, <double>[800, 900, 1000, 1100, 1200, 1300, 1400]);
+    });
+
+    test('includes zero baseline when includeZero is true', () {
+      final ValueAxisTicks ticks = buildValueAxisTicks(
+        data: <double>[120, 200, 150],
+        splitNumber: 5,
+        includeZero: true,
+      );
+      expect(ticks.min, 0);
+      expect(ticks.max, 200);
+      expect(ticks.interval, 50);
+      expect(ticks.values, <double>[0, 50, 100, 150, 200]);
+    });
+
+    test('falls back to 0..1 when all values are zero', () {
+      final ValueAxisTicks ticks = buildValueAxisTicks(
+        data: <double>[0],
+        splitNumber: 5,
+        includeZero: true,
+      );
+      expect(ticks.min, 0);
+      expect(ticks.max, 1);
+      expect(ticks.values, <double>[0, 0.2, 0.4, 0.6, 0.8, 1]);
+    });
+
+    test('pads range when all values are equal', () {
+      final ValueAxisTicks ticks = buildValueAxisTicks(data: <double>[100], splitNumber: 5);
+      expect(ticks.min, 40);
+      expect(ticks.max, 160);
+      expect(ticks.interval, 20);
+      expect(ticks.values.first, 40);
+      expect(ticks.values.last, 160);
+    });
+
+    test('respects explicit min and max bounds', () {
+      final ValueAxisTicks ticks = buildValueAxisTicks(
+        data: <double>[10, 90],
+        min: 0,
+        max: 95,
+        splitNumber: 5,
+      );
+      expect(ticks.min, 0);
+      expect(ticks.max, 95);
+      expect(ticks.interval, 20);
+      expect(ticks.values, <double>[0, 20, 40, 60, 80]);
+    });
+
+    test('handles negative data', () {
+      final ValueAxisTicks ticks = buildValueAxisTicks(
+        data: <double>[-35, -5],
+        splitNumber: 5,
+      );
+      expect(ticks.min, -35);
+      expect(ticks.max, -5);
+      expect(ticks.interval, 5);
+      expect(ticks.values, <double>[-35, -30, -25, -20, -15, -10, -5]);
+    });
+
+    test('handles empty data', () {
+      final ValueAxisTicks ticks = buildValueAxisTicks(
+        data: const <double>[],
+        splitNumber: 5,
+        includeZero: true,
+      );
+      expect(ticks.min, 0);
+      expect(ticks.max, 1);
+    });
+  });
+}

@@ -1,0 +1,245 @@
+import 'dart:math' as math;
+
+import 'package:fl_device_charts/fl_device_charts.dart';
+import 'package:flutter/material.dart';
+
+void main() {
+  runApp(const FlDeviceChartsExampleApp());
+}
+
+/// 柱状图示例的自定义图例图形。
+Widget _barLegendIcon(Color color, double size) {
+  return Icon(Icons.bar_chart_rounded, size: size + 2, color: color);
+}
+
+/// 柱状图示例的自定义 Tooltip 内容。
+Widget _buildBarTooltip(BuildContext context, ChartTooltipData data) {
+  final ColorScheme colorScheme = Theme.of(context).colorScheme;
+  final ChartTooltipItem? item = data.items.isEmpty ? null : data.items.first;
+  return DecoratedBox(
+    decoration: BoxDecoration(
+      color: colorScheme.inverseSurface,
+      borderRadius: BorderRadius.circular(8),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(
+            '${data.category} 同比增速',
+            style: TextStyle(
+              fontSize: 11,
+              color: colorScheme.onInverseSurface.withValues(alpha: 0.8),
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            item == null ? '--' : '${item.formattedValue}%',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+              color: colorScheme.onInverseSurface,
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+/// fl_device_charts 示例应用：支持浅色 / 深色主题切换与数据随机刷新。
+class FlDeviceChartsExampleApp extends StatefulWidget {
+  const FlDeviceChartsExampleApp({super.key, this.initialThemeMode = ThemeMode.light});
+
+  /// 初始主题模式（示例测试与截图用）。
+  final ThemeMode initialThemeMode;
+
+  @override
+  State<FlDeviceChartsExampleApp> createState() => _FlDeviceChartsExampleAppState();
+}
+
+class _FlDeviceChartsExampleAppState extends State<FlDeviceChartsExampleApp> {
+  late ThemeMode _themeMode = widget.initialThemeMode;
+
+  void _toggleTheme() {
+    setState(() {
+      _themeMode = _themeMode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const Color seed = Color(0xFF5470C6);
+    return MaterialApp(
+      title: 'fl_device_charts example',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(colorSchemeSeed: seed),
+      darkTheme: ThemeData(colorSchemeSeed: seed, brightness: Brightness.dark),
+      themeMode: _themeMode,
+      home: DemoPage(
+        isDark: _themeMode == ThemeMode.dark,
+        onToggleTheme: _toggleTheme,
+      ),
+    );
+  }
+}
+
+/// 演示页：折线 + 柱状组合图（动画 / dataZoom / 图例图形 / 默认 Tooltip）与
+/// 正负柱状图（自定义图例图形与自定义 Tooltip）。
+class DemoPage extends StatefulWidget {
+  const DemoPage({super.key, required this.isDark, required this.onToggleTheme});
+
+  final bool isDark;
+  final VoidCallback onToggleTheme;
+
+  @override
+  State<DemoPage> createState() => _DemoPageState();
+}
+
+class _DemoPageState extends State<DemoPage> {
+  static const List<String> _months = <String>[
+    '1月',
+    '2月',
+    '3月',
+    '4月',
+    '5月',
+    '6月',
+    '7月',
+    '8月',
+    '9月',
+    '10月',
+    '11月',
+    '12月',
+  ];
+  static const List<num?> _lastYear = <num?>[110, 118, 126, 140, 138, 152, 160, 158, 170, 182, 190, 205];
+  static const List<num?> _target = <num?>[180, 180, 180, 190, 190, 200, 200, 210, 210, 220, 220, 240];
+
+  final math.Random _random = math.Random();
+  List<num?> _sales = <num?>[128, 142, 135, 168, 172, 190, 205, 188, 214, 236, 228, 260];
+
+  void _refresh() {
+    setState(() {
+      _sales = <num?>[
+        for (final num? value in _sales)
+          if (value == null) null else (value * (0.9 + _random.nextDouble() * 0.2)).round(),
+      ];
+    });
+  }
+
+  ChartOption get _comboOption => ChartOption(
+        xAxis: const CategoryAxisOption(data: _months),
+        yAxis: const ValueAxisOption(name: '销售额（万元）'),
+        // 窗口显示 7 个类目，可左右拖动平移；窗口外的数据不会被绘制。
+        // 滑块样式可配置（轨道/选中窗口颜色、高度、圆角、边框等），也可用 sliderBuilder 完全自定义。
+        dataZoom: const DataZoomOption(
+          end: 7 / 12,
+          height: 24,
+          trackHeight: 6,
+          trackColor: Color(0xFFE6ECF7),
+          selectedColor: Color(0x555470C6),
+          borderColor: Color(0xFF5470C6),
+          windowRadius: 10,
+        ),
+        series: <SeriesOption>[
+          LineSeriesOption(
+            name: '本年销售额',
+            data: _sales,
+            smooth: true,
+            area: true,
+          ),
+          const LineSeriesOption(
+            name: '去年同期',
+            data: _lastYear,
+            legendIconShape: LegendIconShape.diamond,
+          ),
+          const BarSeriesOption(
+            name: '月度目标',
+            data: _target,
+            legendIconShape: LegendIconShape.square,
+          ),
+        ],
+      );
+
+  static const ChartOption _barOption = ChartOption(
+        xAxis: CategoryAxisOption(data: <String>['1月', '2月', '3月', '4月', '5月', '6月', '7月']),
+        yAxis: ValueAxisOption(name: '同比增速（%）'),
+        legend: LegendOption(iconSize: 12, iconBuilder: _barLegendIcon),
+        tooltip: TooltipOption(builder: _buildBarTooltip),
+        series: <SeriesOption>[
+          BarSeriesOption(name: '同比增速', data: <num>[45, 62, -18, 38, 54, -8, 70]),
+        ],
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('fl_device_charts'),
+        actions: <Widget>[
+          IconButton(
+            onPressed: _refresh,
+            tooltip: '随机刷新数据（触发数据切换动画）',
+            icon: const Icon(Icons.refresh),
+          ),
+          IconButton(
+            onPressed: widget.onToggleTheme,
+            tooltip: widget.isDark ? '切换浅色主题' : '切换深色主题',
+            icon: Icon(widget.isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined),
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: <Widget>[
+          _ChartCard(
+            title: '折线 + 柱状组合图',
+            subtitle: '点击 / 长按查看十字线 Tooltip；左右拖动平移 dataZoom；点击图例切换系列（带显隐动画），刷新按钮触发数据切换动画',
+            child: ChartView(option: _comboOption, height: 320),
+          ),
+          const SizedBox(height: 16),
+          const _ChartCard(
+            title: '正负柱状图',
+            subtitle: '自定义图例图形（柱状图标）、自定义 Tooltip 内容；柱状图自动包含 0 基线',
+            child: ChartView(option: _barOption, height: 280),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ChartCard extends StatelessWidget {
+  const _ChartCard({required this.title, required this.subtitle, required this.child});
+
+  final String title;
+  final String subtitle;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final ColorScheme colorScheme = theme.colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colorScheme.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: colorScheme.outlineVariant),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(title, style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600)),
+            const SizedBox(height: 2),
+            Text(subtitle, style: theme.textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant)),
+            const SizedBox(height: 12),
+            child,
+          ],
+        ),
+      ),
+    );
+  }
+}
