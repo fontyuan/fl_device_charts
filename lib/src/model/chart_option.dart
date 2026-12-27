@@ -479,6 +479,7 @@ final class LineSeriesOption extends SeriesOption {
     this.showSymbol = true,
     this.symbolSize = 6,
     this.area = false,
+    this.symbolShape,
   });
 
   /// 折线宽度。
@@ -492,6 +493,9 @@ final class LineSeriesOption extends SeriesOption {
 
   /// 数据点直径。
   final double symbolSize;
+
+  /// 数据点形状；为 null 时恒为圆，不读取图例的 iconShape（与图例各自独立覆盖）。
+  final LegendIconShape? symbolShape;
 
   /// 是否在折线下方绘制面积填充。
   final bool area;

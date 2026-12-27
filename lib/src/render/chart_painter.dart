@@ -408,10 +408,39 @@ class ChartPainter extends CustomPainter {
 
     if (series.showSymbol) {
       final Paint symbolPaint = Paint()..color = color;
-      final double radius = series.symbolSize / 2;
+      final LegendIconShape shape = series.symbolShape ?? LegendIconShape.circle;
       for (final Offset point in symbols) {
-        canvas.drawCircle(point, radius, symbolPaint);
+        _paintSymbol(canvas, point, series.symbolSize, shape, symbolPaint);
       }
+    }
+  }
+
+  /// 绘制折线数据点：外接正方形以 [center] 为中心、边长 [size] 实心填充。
+  void _paintSymbol(Canvas canvas, Offset center, double size, LegendIconShape shape, Paint paint) {
+    final double half = size / 2;
+    switch (shape) {
+      case LegendIconShape.circle:
+        canvas.drawCircle(center, half, paint);
+      case LegendIconShape.square:
+        canvas.drawRect(
+          Rect.fromCenter(center: center, width: size, height: size),
+          paint,
+        );
+      case LegendIconShape.triangle:
+        final Path path = Path()
+          ..moveTo(center.dx, center.dy - half)
+          ..lineTo(center.dx + half, center.dy + half)
+          ..lineTo(center.dx - half, center.dy + half)
+          ..close();
+        canvas.drawPath(path, paint);
+      case LegendIconShape.diamond:
+        final Path path = Path()
+          ..moveTo(center.dx, center.dy - half)
+          ..lineTo(center.dx + half, center.dy)
+          ..lineTo(center.dx, center.dy + half)
+          ..lineTo(center.dx - half, center.dy)
+          ..close();
+        canvas.drawPath(path, paint);
     }
   }
 

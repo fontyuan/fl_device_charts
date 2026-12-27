@@ -262,6 +262,42 @@ class _DemoPageState extends State<DemoPage> {
     ],
   );
 
+  static const ChartOption _symbolOption = ChartOption(
+    xAxes: <CategoryAxisOption>[
+      CategoryAxisOption(data: <String>['1月', '2月', '3月', '4月', '5月', '6月']),
+    ],
+    series: <SeriesOption>[
+      LineSeriesOption(
+        name: '圆',
+        data: <num>[60, 70, 65, 80, 75, 90],
+        symbolShape: LegendIconShape.circle,
+        symbolSize: 8,
+        smooth: true,
+      ),
+      LineSeriesOption(
+        name: '方',
+        data: <num>[110, 130, 120, 150, 140, 160],
+        symbolShape: LegendIconShape.square,
+        symbolSize: 8,
+        smooth: true,
+      ),
+      LineSeriesOption(
+        name: '三角',
+        data: <num>[170, 180, 175, 200, 190, 210],
+        symbolShape: LegendIconShape.triangle,
+        symbolSize: 8,
+        smooth: true,
+      ),
+      LineSeriesOption(
+        name: '菱形',
+        data: <num>[230, 250, 240, 270, 260, 280],
+        symbolShape: LegendIconShape.diamond,
+        symbolSize: 8,
+        smooth: true,
+      ),
+    ],
+  );
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -305,6 +341,12 @@ class _DemoPageState extends State<DemoPage> {
             title: '数据标签（文本 formatter + 带图标 Widget builder）',
             subtitle: '折线在点上方显示自定义文本（hideOverlap 开启，重叠时自动隐藏）；柱状用 Row + Icon 自定义 Widget 标签展示数值',
             child: ChartView(option: _labelOption, height: 340),
+          ),
+          const SizedBox(height: 16),
+          const _ChartCard(
+            title: '折线数据点形状（symbolShape）',
+            subtitle: '数据点默认圆形且与图例互不影响：各系列分别指定圆 / 方 / 三角 / 菱形，而图例保持默认圆形',
+            child: ChartView(option: _symbolOption, height: 340),
           ),
         ],
       ),
