@@ -1,7 +1,7 @@
 # fl_device_charts 0.2.0 设计规格
 
 - 日期：2026-12-24
-- 状态：已按 Draft 设计评审意见修订（待复评）
+- 状态：已按第二轮 Draft 设计评审意见修订（待复评）
 - 分支：`feat/dual-axes-labels-zindex`
 - 目标版本：`0.2.0`（破坏性变更清单见 5.1）
 
@@ -16,7 +16,7 @@
 | 主题 | 决策 |
 |---|---|
 | README | `README.md` 为英文（默认）；`README.zh-CN.md` 为中文；两版顶部互相链接（`English \| 简体中文`），章节、表格、截图说明一一对应，改一版必须同步另一版 |
-| CHANGELOG | 同样双语：`CHANGELOG.md` 英文（默认）+ `CHANGELOG.zh-CN.md` 中文，顶部互链；dartdoc 与 AGENTS.md 保持中文 |
+| CHANGELOG | 同样双语：`CHANGELOG.md` 英文（默认）+ `CHANGELOG.zh-CN.md` 中文，顶部互链；0.2.0 严格按 AGENTS.md:96 的 `Added / Changed / Fixed / Removed / Security` 五组（中文五组）同步更新，五组全列、无内容写「无」；0.1.0 历史只翻译不改写；dartdoc 与 AGENTS.md 保持中文 |
 | symbol 形状 | 折线新增 `symbolShape`，只支持内置四种形状；不设时默认圆，与默认图例一致；图例与 symbol 各自独立覆盖，互不联动；柱状图无此要求，图例规则不变 |
 | 平滑曲线 | 不改代码；`smooth` 默认仍为 `false` |
 | 标签默认显示 | 折线与柱状 `label.show` 都默认 `false` |
@@ -30,7 +30,7 @@
 | 双轴 API | 列表式 breaking 改动：`xAxes` / `yAxes` + 系列 `xAxisIndex` / `yAxisIndex` + 轴 `position` |
 | 轴数量 | 最多 2 条 X（下/上各一）与 2 条 Y（左/右各一），至少各 1 条 |
 | 双 X 语义 | 参考 ECharts：每条 X 轴有独立 `data` 与独立带宽，系列绑定哪条轴就按哪条轴的类目布局；两轴数据等长时位置自然对齐，否则不对齐 |
-| 双 X 交互 | 每个 X 轴按指针横向位置各自吸附最近可见类目；十字线各画在各自类目中心；Tooltip 按 X 轴分组列出所有可见系列 |
+| 双 X 交互 | 每个 X 轴按指针横向位置各自吸附最近可见类目；十字线各画在各自类目中心；Tooltip 按 X 轴分组，每个分组只列出绑定该 X 轴的可见系列 |
 | 双 Y 网格线 | 参考 ECharts：每个数值轴默认都画自己的 `splitLine`，可用每轴 `splitLine.show: false` 关闭；不强制两轴刻度对齐 |
 | 柱状分组 | 参考 ECharts：同一 X 轴上的柱状系列（无论绑左轴还是右轴）共享一组槽位并排；不同 X 轴各自计算槽位 |
 | 层级 | 系列新增 `zIndex`（int，默认 0），值越大越在上层；排序与作用域统一由 4.7 定义，仅影响绘制层叠 |
@@ -249,6 +249,7 @@ class XAxisLayout {
   const XAxisLayout({
     required this.axisIndex,
     required this.position,
+    required this.plotRect,
     required this.totalCount,
     required this.firstIndex,
     required this.lastIndex,
@@ -260,6 +261,8 @@ class XAxisLayout {
 
   final int axisIndex;
   final XAxisPosition position;
+  /// 绘图区矩形（与 ChartLayout.plotRect 为同一矩形）。
+  final Rect plotRect;
   final int totalCount;
   final int firstIndex;      // 空类目轴为 0
   final int lastIndex;       // 空类目轴为 -1
@@ -270,6 +273,15 @@ class XAxisLayout {
 
   int get visibleCount;
   bool isVisible(int index);
+
+  /// 本轴几何映射：totalCount == 0 时返回 double.nan；
+  /// 否则 plotRect.left + (dataIndex + 0.5 - windowStart) * bandStep。
+  double xOf(int dataIndex);
+
+  /// 本轴命中：totalCount == 0 或 visibleCount <= 0 或 bandStep <= 0 时返回 null；
+  /// 否则 round((dx - plotRect.left) / bandStep + windowStart - 0.5)，
+  /// 再钳制到本轴 [firstIndex, lastIndex]。
+  int? indexAtX(double dx);
 }
 
 /// 单条 Y 轴的布局结果。
@@ -277,6 +289,7 @@ class YAxisLayout {
   const YAxisLayout({
     required this.axisIndex,
     required this.position,
+    required this.plotRect,
     required this.ticks,
     required this.labels,
     required this.showSplitLine,
@@ -284,9 +297,14 @@ class YAxisLayout {
 
   final int axisIndex;
   final YAxisPosition position;
+  final Rect plotRect;
   final ValueAxisTicks ticks;
   final List<YAxisLabelLayout> labels;
   final bool showSplitLine;
+
+  /// 本轴几何映射：范围非法（max <= min 或非有限）时返回 plotRect.center.dy；
+  /// 否则用本轴 ticks 线性映射到 plotRect，不钳制。
+  double yOf(double value);
 }
 
 class ChartLayout {
@@ -303,6 +321,7 @@ class ChartLayout {
   final List<YAxisLayout> yAxes; // 与 option.yAxes 同序、同长度（不可绘制时为空）
 
   bool get isDrawable; // plotRect.width > 0 && plotRect.height > 0
+  // 以下三个方法只做索引边界检查并转发到对应轴布局；越界或不可绘制时返回哨兵。
   double xOf(int xAxisIndex, int dataIndex);
   int? indexAtX(int xAxisIndex, double dx);
   double yOf(int yAxisIndex, double value);
@@ -310,8 +329,9 @@ class ChartLayout {
 ```
 
 - `YAxisLabelLayout`、`XAxisLabelLayout`、`computeChartLayout` 保留；`computeChartLayout` 的参数列表不变，返回类型仍为 `ChartLayout`，但返回结构 breaking。
-- 旧 `ChartLayout` 的构造参数与单轴成员全部移除，不保留兼容别名：`ticks`、`yLabels`、`xLabels`、`totalCount`、`firstIndex`、`lastIndex`、`bandStep`、`windowStart`、`windowSpan`、`visibleCount`、`isVisible`、`xOfIndex`、`yForValue`。
-- `visibleCount` 与 `isVisible(index)` 移到 `XAxisLayout`。`ChartLayout.xOf(axisIndex, dataIndex)`、`indexAtX(axisIndex, dx)`、`yOf(axisIndex, value)` 的空轴/不可绘制/越界哨兵规则见 4.2。
+- 旧 `ChartLayout` 的构造参数与单轴成员全部移除，不保留兼容别名：`ticks`、`yLabels`、`xLabels`、`totalCount`、`firstIndex`、`lastIndex`、`bandStep`、`windowStart`、`windowSpan`、`visibleCount`、`isVisible`、`xOfIndex(int index)`、`yForValue(double value)`、`indexAtX(double dx)`。
+- 按轴几何映射下沉到轴布局：`XAxisLayout.xOf(dataIndex)` / `indexAtX(dx)` 与 `YAxisLayout.yOf(value)` 直接读取自身字段完成计算；`ChartLayout.xOf/indexAtX/yOf` 仅做索引边界检查与转发（不可绘制或轴索引越界时 `xOf` 返回 `double.nan`、`indexAtX` 返回 `null`、`yOf` 返回 `double.nan`），不重复实现窗口与带宽公式。
+- `visibleCount` 与 `isVisible(index)` 移到 `XAxisLayout`；`XAxisLayout`、`YAxisLayout` 各自持有 `plotRect`（与 `ChartLayout.plotRect` 同一矩形）。具体哨兵规则见 4.2。
 - `computeChartLayout` 入口调用 `validateChartOption`，因此直接调用它对非法输入也会抛 `ArgumentError`。
 
 ### 3.6 ChartPainter（breaking，签名已冻结）
@@ -346,8 +366,68 @@ class ChartPainter extends CustomPainter {
 ```
 
 - 旧的 `int? activeIndex` 字段与构造参数移除，改为 `List<int?> activeIndices`。
-- 新增 `required TextStyle dataLabelBaseStyle` 构造参数，由 `ChartView` 从主题传入，使数据标签默认样式不混用 `axisLabelStyle` 覆盖。
-- `ChartPainter.shouldRepaint` 增加对 `activeIndices` 与 `dataLabelBaseStyle` 的比较。
+- 上图为 0.2.0 最终签名，但两项新增参数分属不同提交：`activeIndices` 在 `feat(axes)!` 提交引入（该提交内 `dataLabelBaseStyle` 尚不存在）；`required TextStyle dataLabelBaseStyle` 在 `feat(labels)!` 提交引入，由 `ChartView` 从主题传入（`textTheme.labelSmall` 回退 `TextStyle(fontSize: 11, height: 1.2)`），使数据标签默认样式不混用 `axisLabelStyle` 覆盖。两处各自在对应提交的 `BREAKING CHANGE:` 段说明。
+- `ChartPainter.shouldRepaint` 在 `feat(axes)!` 增加对 `activeIndices` 的比较，在 `feat(labels)!` 增加对 `dataLabelBaseStyle` 的比较。
+
+### 3.7 内部模块（不加入 barrel 导出）
+
+以下内部实现不在 `lib/fl_device_charts.dart` 导出；测试可按 `package:fl_device_charts/src/...` 直接导入单测，不扩大公开 API。
+
+```dart
+// lib/src/render/label_geometry.dart —— 数据标签共享几何（Canvas 文本与 Widget 两条路径共用）
+/// 常量：标签与锚定框的固定间隔。
+const double chartDataLabelGap = 2.0;
+
+/// hideOverlap 的输入项：key 为 (seriesIndex, dataIndex) 的组合键。
+class LabelOverlapItem {
+  const LabelOverlapItem({required this.key, required this.rect});
+  final int key;
+  final Rect rect;
+}
+
+class LabelGeometry {
+  /// 某系列的几何候选数据索引：i < series.data.length、i < 所绑 X 轴 totalCount、
+  /// 值为非 null 有限数、且所绑 X 轴 isVisible(i)。升序返回。
+  static List<int> candidateIndices(SeriesOption series, XAxisLayout axis);
+
+  /// 由动画插值后的数值计算锚定框：折线为以数据点为中心、边长 symbolSize 的正方形；
+  /// 柱状为动画后的柱体矩形（0 值为零基线零高度矩形）。
+  static Rect anchorRect({required SeriesOption series, required double value, required Offset point, required Rect zeroRect, required double zeroY});
+
+  /// 首选标签矩形：labelSize 为标签宽高，position 为已经 auto 解析后的位置，
+  /// gap 固定 chartDataLabelGap。返回未做边缘内移的首选左上角矩形。
+  static Rect preferredRect({
+    required Rect anchor,
+    required LabelPosition position,
+    required bool isBar,
+    required num rawValue,
+    required Size labelSize,
+    required double gap,
+  });
+
+  /// 边缘内移：把 preferred 移入 plotRect；超宽左对齐 plotRect.left、超高顶对齐
+  /// plotRect.top（仍裁剪到 plotRect）。返回最终左上角矩形。
+  static Rect clampToPlot(Rect preferred, Rect plotRect);
+
+  /// 便捷组合：clampToPlot(preferredRect(anchor, position, ..., labelSize, gap), plotRect)。
+  static Rect labelRect({
+    required Rect anchor,
+    required LabelPosition position,
+    required bool isBar,
+    required num rawValue,
+    required Size labelSize,
+    required Rect plotRect,
+    required double gap,
+  });
+
+  /// hideOverlap：仅 Canvas 文本路径调用。items 已按“最上层优先”（4.7 逆序）排列，
+  /// 贪心保留与已保留矩形无正面积重叠者，返回保留项的 key 集合。
+  static Set<int> resolveOverlap(List<LabelOverlapItem> items);
+}
+```
+
+- `LabelGeometry` 是候选判定、位置表、边缘内移与 `hideOverlap` 规则的唯一实现；`ChartPainter`（Canvas 文本标签）与 Widget 标签叠层都只调用它，不复制公式。
+- `lib/src/widget/label_layer.dart`：Widget 标签叠层（`_WidgetLabelLayer` 及私有 `MultiChildLayoutDelegate`），内部实现见 4.5「Widget 标签叠层」。
 
 ## 4. 行为规格
 
@@ -368,7 +448,7 @@ class ChartPainter extends CustomPainter {
 - 所有轴共享同一个 `plotRect`（同一 grid）。
 - 绘图区留白：
   - 左：`padding.left` + 左 Y 轴标签最大宽度 + `chartYLabelGap`（无左轴时仅 `padding.left`）。
-  - 右：`padding.right` + 右 Y 轴标签最大宽度 + `chartYLabelGap`。
+  - 右：`padding.right` + 右 Y 轴标签最大宽度 + `chartYLabelGap`（无右轴时仅 `padding.right`，与左侧对称，保持现单轴布局 `chart_layout.dart:198` 的右留白）。
   - 上：`padding.top` 起，若任一 Y 轴有名称则留一行轴名高度 + `chartAxisNameGap`；若有顶部 X 轴再留一行标签高度 + `chartXLabelGap`；顺序为自上而下「Y 轴名 → 顶部 X 轴标签 → 绘图区」。
   - 下：`padding.bottom` + 底部 X 轴存在时一行标签高度 + `chartXLabelGap`。
 - 若计算出的 `plotRect` 宽或高 ≤ 0：返回 `ChartLayout(size: size, plotRect: Rect.zero, xAxes: const [], yAxes: const [])`，`isDrawable` 为 `false`；所有映射走 4.2 的哨兵。
@@ -376,14 +456,16 @@ class ChartPainter extends CustomPainter {
   - 绑定到该轴的系列为所有 `yAxisIndex == i` 的系列；收集其全部有限数值（不按 dataZoom 窗口过滤）。
   - 若其中有 `BarSeriesOption`，该轴 `includeZero` 为 `true`；无任何有效值时也沿用现有 `values.isEmpty` 处理。
   - `buildValueAxisTicks(data, min: axis.min, max: axis.max, splitNumber: axis.splitNumber, includeZero: ...)`；标签文本用 `axis.formatter ?? formatAxisNumber`。
-  - `ChartLayout.yOf(yAxisIndex, value)` 用该轴 ticks 把数值线性映射到 `plotRect`；布局不可绘制或轴索引越界时返回 `double.nan`；范围非法时返回 `plotRect.center.dy`；结果不钳制（绘制处裁剪）。
+  - `YAxisLayout.yOf(value)` 用自身 ticks 把数值线性映射到自身 `plotRect`；范围非法（`max <= min` 或非有限）时返回 `plotRect.center.dy`；结果不钳制（绘制处裁剪）。`ChartLayout.yOf(yAxisIndex, value)` 仅转发。
   - 未绑定任何系列的轴仍然绘制（刻度按空数据与自身 `min` / `max` 规则生成）。
   - `YAxisLayout.showSplitLine = axis.splitLine.show`（默认 `true`）：每条数值 Y 轴各自画自己刻度的横向网格线，两条 Y 轴不强制对齐也不合并刻度。分类 X 轴不新增 `splitLine`、不画竖向网格线（维护者确认「每轴独立」只指数值 Y 轴）。
-- 每条 X 轴独立计算（以下公式仅在该轴 `totalCount > 0` 且布局可绘制时使用）：
-  - 可见窗口比例 `[zoomStart, zoomEnd]` 对所有 X 轴共享，分别作用到各自的 `totalCount`：`windowStart = zoomStart * totalCount`、`windowSpan = (zoomEnd - zoomStart) * totalCount`、`bandStep = plotRect.width / windowSpan`；`firstIndex` / `lastIndex` 用与现有相同的类目中心含边界算法，按各自 `totalCount` 计算。`zoomEnd <= zoomStart` 时沿用 Widget 层的全量回退（`0..1`）。
+- **zoom 入口归一化（在 `computeChartLayout` 内完成，不依赖 Widget 层）**：入口先对 `zoomStart`、`zoomEnd` 各自 clamp 到 `[0, 1]`；若任一结果非有限数或 `zoomEnd <= zoomStart`，则两者回退为 `0` 与 `1`。该规则属于公开函数 `computeChartLayout` 自身契约（现状 `chart_layout.dart:219-224` 同样在布局内 clamp/回退），`ChartView` 传入的 `_zoomStart/_zoomEnd` 也经同一入口归一化，Widget 层不重复实现。测试矩阵覆盖直接调用 `computeChartLayout` 传入越界、反向/相等、NaN/Infinity 的情况。
+- 每条 X 轴独立计算（以下公式仅在该轴 `totalCount > 0` 且布局可绘制时使用，`zoomStart`/`zoomEnd` 指归一化后的值）：
+  - 可见窗口比例对所有 X 轴共享，分别作用到各自的 `totalCount`：`windowStart = zoomStart * totalCount`、`windowSpan = (zoomEnd - zoomStart) * totalCount`、`bandStep = plotRect.width / windowSpan`；`firstIndex` / `lastIndex` 用与现有相同的类目中心含边界算法，按各自 `totalCount` 计算。
   - **空类目哨兵**：`totalCount == 0` 的轴不得做除法；固定 `windowStart = 0`、`windowSpan = 0`、`bandStep = 0`、`firstIndex = 0`、`lastIndex = -1`、`labels = const []`；`visibleCount = 0`，`isVisible(index)` 恒为 `false`。该轴不产生标签、点、柱、数据标签或高亮点；`xOf` 对该轴返回 `double.nan`，`indexAtX` 对该轴返回 `null`。
-  - `ChartLayout.xOf(xAxisIndex, dataIndex)`：布局不可绘制、轴索引越界或该轴 `totalCount == 0` 时返回 `double.nan`；否则 `plotRect.left + (dataIndex + 0.5 - windowStart) * bandStep`。
-  - `ChartLayout.indexAtX(xAxisIndex, dx)`：布局不可绘制、轴索引越界、该轴为空或 `bandStep <= 0` 时返回 `null`；否则 `round((dx - plotRect.left) / bandStep + windowStart - 0.5)`，并钳制到该轴 `[firstIndex, lastIndex]`（与现有一致）。
+  - `XAxisLayout.xOf(dataIndex)`：`totalCount == 0` 时返回 `double.nan`；否则 `plotRect.left + (dataIndex + 0.5 - windowStart) * bandStep`。
+  - `XAxisLayout.indexAtX(dx)`：`totalCount == 0`、`visibleCount <= 0` 或 `bandStep <= 0` 时返回 `null`；否则 `round((dx - plotRect.left) / bandStep + windowStart - 0.5)`，并钳制到本轴 `[firstIndex, lastIndex]`（与现有一致）。
+  - `ChartLayout.xOf(index, dataIndex)` / `indexAtX(index, dx)` / `yOf(index, value)` 只做范围检查与转发：布局不可绘制（`xAxes`/`yAxes` 为空）或索引越界时返回各自哨兵（`double.nan` / `null` / `double.nan`），否则调用对应 `XAxisLayout` / `YAxisLayout` 的同名方法。
   - 每条轴只为自己的可见索引用自己的 `bandStep` 与标签宽度抽稀（规则同现有：`maxLabelWidth + 6 > bandStep` 时按 `ceil` 增大间隔）。
   - 底部轴标签：顶边在 `plotRect.bottom + chartXLabelGap`；顶部轴标签：底边在 `plotRect.top - chartXLabelGap`；水平居中于 `xOf(i, index)`，并在画布水平范围内钳制。
 - Y 轴标签与轴名：
@@ -422,9 +504,10 @@ class ChartPainter extends CustomPainter {
 
 **可见范围**
 
-- 仅当 `label.show == true` 时绘制。
-- 仅对“候选数据项”绘制：数据索引同时小于 `series.data.length` 与该系列所绑 X 轴的类目数，值为非 null 的有限数，且索引落在该 X 轴当前 dataZoom 可见窗口内。
-- 系列被图例隐藏（显隐因子 ≤ 0.001）时不绘制；显隐动画中跟随系列因子变化（文本透明度乘以因子，Widget 用 `Opacity`）。
+- 术语分两层（实现集中在 `LabelGeometry.candidateIndices`，两条渲染路径复用）：
+  - **候选数据项（几何候选）**：数据索引 i 同时小于 `series.data.length` 与该系列所绑 X 轴类目数，值为非 null 的有限数，且 i 落在该 X 轴当前 dataZoom 可见窗口（`isVisible(i)`）。它只表示几何上可能绘制，不含 `label.show` 与系列显隐状态。
+  - **可见标签项**：候选数据项 ∧ `series.label.show == true` ∧ 该系列当前显隐因子 `> 0.001`。只有可见标签项才会调用 `formatter` / `builder`、测量并绘制；`label.show == false` 的系列、以及显隐因子 `≤ 0.001`（被图例隐藏或显隐动画起点）的系列不调用 `builder` 与 `formatter`，也不绘制标签。
+- 系列显隐动画中（因子从 `≤ 0.001` 变为 `> 0.001` 及之后）按可见标签项处理，文本标签透明度乘以因子，Widget 标签用 `Opacity(opacity: factor)`；因子 `≤ 0.001` 时移除该系列的 Widget 标签且不调用 builder。
 - 折线 `showSymbol: false` 不影响标签。
 - 值为 0 的柱状项：柱体仍不画，但开启标签时在零基线位置显示 `"0"`（ECharts 行为）。
 
@@ -434,7 +517,7 @@ class ChartPainter extends CustomPainter {
 - 文本为空的字符串则不绘制该标签。
 - `ChartLabelData.value` 始终是系列配置里的最终目标值（不是动画中间值）；`defaultText = value.toString()`；`category` 取系列所绑 X 轴在该索引处的类目（候选数据项已保证索引有效）。
 - Canvas 文本样式：以主题 `textTheme.labelSmall` 为基底；`color` 未设时取系列最终颜色，`fontSize` / `fontWeight` 未设时沿用基底；设置后分别覆盖。使用传入 painter 的 `TextScaler` 与 `TextDirection`（支持系统字体缩放与 RTL），单行不换行。
-- Widget 标签：在每次 `ChartView.build` 以及每个动画 tick 的位置重算步中，对每个候选数据点调用一次 `builder(context, data)`（`data` 同最终值），返回的 Widget 原样使用，样式由 builder 自己决定。即同一帧每点一次，不承诺跨帧或跨重建只调用一次；builder 必须是幂等的（可无状态、可重复调用），不要依赖只被调用一次。
+- Widget 标签：对每个**可见标签项**，在每次 `ChartView.build` 以及每个动画 tick 的位置重算步中调用一次 `builder(context, data)`（`data` 同最终值），返回的 Widget 原样使用，样式由 builder 自己决定。即同一帧每个可见标签项一次，不承诺跨帧或跨重建只调用一次；builder 必须是幂等的（可无状态、可重复调用），不要依赖只被调用一次。被 `hideOverlap` 隐藏的 Canvas 文本标签仍会先调用 `formatter` 并测量（需要先得到矩形才能判断重叠），只是最终不绘制。
 
 **位置与边缘内移**
 
@@ -469,7 +552,15 @@ class ChartPainter extends CustomPainter {
 
 - 渲染在 `CustomPaint` 之上的独立叠层，与 Canvas 图形不能交错。因此 Widget 标签永远在全部 Canvas 内容（包括更高 `zIndex` 系列的图形与文本）之上，不会被它们遮挡，也不参与系列层级的遮挡关系；Widget 标签彼此之间的叠放顺序复用 4.7 的系列绘制顺序（`zIndex` 升序、声明顺序升序），同系列按数据索引升序，后绘制的在上。这些限制已由维护者确认接受，并在 README 的「已知限制」中写明。
 - 整个叠层包在 `IgnorePointer` 中，不拦截点击/拖动/长按手势，Tooltip 与 dataZoom 手势保持可用；标签本身不可交互。
-- 只有候选数据项才调用 builder；Widget 数量可能很多，性能由使用方控制。
+- 只有可见标签项才调用 builder；Widget 数量可能很多，性能由使用方控制。
+- **内部布局方案（测量与定位机制）**：新增内部层 `_WidgetLabelLayer`（`lib/src/widget/label_layer.dart`，不在 barrel 导出），由 `ChartView` 在绘图区的 `Stack` 中这样挂载：
+  1. 最底层 `Positioned.fill(RepaintBoundary(GestureDetector(CustomPaint(painter: ChartPainter(...)))))`（现有画布与手势，不变）；
+  2. 中间层：仅当存在可见标签项且 `label.builder != null` 时，挂 `Positioned.fill(IgnorePointer(ClipRect(child: ListenableBuilder(listenable: _repaint, builder: ...))))`；
+  3. 最顶层：现有 Tooltip 叠层（`if (有激活索引)` 时 `Positioned.fill(IgnorePointer(_buildTooltipOverlay(...)))`），固定位于 Widget 标签叠层之上，保证 Tooltip 不会被标签遮挡。
+  - `_WidgetLabelLayer` 用 `CustomMultiChildLayout` + 私有 `MultiChildLayoutDelegate` 实现：每个可见标签项是一个子项 `LayoutId(id: <唯一键>, child: Opacity(opacity: factor, child: KeyedSubtree(key: ValueKey('fl_device_charts_widget_label_<seriesIndex>_<dataIndex>'), child: builder(context, data))))`，子项按 4.7 系列绘制顺序升序排列（后绘制者在上）。
+  - delegate 为每个标签携带共享几何所需的定位描述：锚定框 `anchor`（折线：以动画插值后的点为中心、边长 `symbolSize` 的正方形；柱状：动画后的柱体矩形，0 值为零基线零高度矩形）、解析后的 `LabelPosition`、`plotRect`、`chartDataLabelGap`。`performLayout(size, constraints)` 中先对每个子项 `layoutChild(id, BoxConstraints.loose(Size.infinite))`（让标签按自身自然尺寸布局，不用绘图区尺寸压缩它），再把 `child.size` 交给 `LabelGeometry.preferredRect` 与 `LabelGeometry.clampToPlot` 得到最终左上角，最后 `positionChild(id, topLeft)`；`size` 取 `constraints.biggest` 铺满绘图区。视图用外层 `ClipRect` 裁剪到绘图区（与 Canvas 的 `clipRect` 一致），超宽标签经 `clampToPlot` 左对齐、超高顶对齐后由裁剪截断。
+  - 动画 tick：`ListenableBuilder` 监听 `_repaint`（`_dataController` 与 `_visibilityController` 的合并），每个 tick 重建 `_WidgetLabelLayer`（对可见标签项重新调用 builder、重新取得子项尺寸并重新布局定位）；delegate 的 `shouldRelayout` 在定位数据变化时返回 true。纯 Canvas 文本标签仍由 `ChartPainter` 的 `repaint` 直接重绘，不重建 Widget 树。
+  - 测试可通过 `ValueKey('fl_device_charts_widget_label_<seriesIndex>_<dataIndex>')` 定位 Widget 标签，并用 `tester.getTopLeft/getSize` 在动画中途与结束后断言位置变化与尺寸约束。
 
 ### 4.6 双 X 轴的十字线与 Tooltip
 
@@ -477,12 +568,21 @@ class ChartPainter extends CustomPainter {
 - 十字线：对每条存在激活索引的 X 轴，在其 `xOf(轴索引, 激活索引)` 处画一条从 `plotRect.top` 到 `plotRect.bottom` 的竖向虚线（现有 4/4 虚线样式与 `crosshairColor`）。两条轴的激活类目中心不同则出现两条线，相同则重合成一条。
 - 高亮点：遍历可见 `LineSeriesOption`；用该系列所绑 X 轴的激活索引取动画值，用所绑 Y 轴算 y；若值存在且点落在绘图区垂直范围内，按现有样式画 `surfaceColor` 外圈 + 系列色内点。
 - Tooltip 数据：
-  - 按 `xAxisIndex` 升序遍历每条 X 轴。若该轴有激活索引且在该轴可见窗口内，生成一个分组：`category = xAxes[axis].data[index]`，`items` 为该轴下所有未被图例隐藏、索引小于 `series.data.length`、值为有限非 null 的系列（按 `series` 声明顺序）；`formattedValue` 用系列所绑 Y 轴的 `formatter ?? formatAxisNumber`。
+  - 按 `xAxisIndex` 升序遍历每条 X 轴。若该轴有激活索引且在该轴可见窗口内，生成一个分组：`category = xAxes[axis].data[index]`；`items` **只包含 `series.xAxisIndex == axis` 的系列**（绑定到该 X 轴），再筛选未被图例隐藏、索引小于 `series.data.length`、值为有限非 null 的项，按 `series` 声明顺序排列。绑定到其它 X 轴的系列绝不出现在本分组，也不重复列出；`ChartTooltipItem` 字段不变（其 `series` 可读出 `xAxisIndex`），不新增轴索引字段。`formattedValue` 用系列所绑 Y 轴的 `formatter ?? formatAxisNumber`。
   - 没有数据项的分组不输出；所有分组都为空时不显示 Tooltip。
   - 内置卡片：每个分组先渲染类目标题，再渲染该组的行；单轴时视觉与现在一致。自定义 `TooltipOption.builder` 收到 `ChartTooltipData(groups: ...)`。
 - Tooltip 锚点：取第一个输出分组在其 X 轴上的激活类目中心 x，与 `plotRect.center.dy`（沿用现在的居中策略）。
-- **可见窗口按 build 时过滤**：每次 build 计算 layout 后，仅当某轴的激活索引满足 `layout.xAxes[axisIndex].isVisible(index)` 时，该轴才画十字线、画高亮点并进入 Tooltip 分组；索引越界或不在窗口内一律按无激活处理。dataZoom 平移只改窗口状态、不会触发 `didUpdateWidget`，所以必须在 build/布局结果上过滤，不能只在 `didUpdateWidget` 清理；平移回来后可重新生效。
-- `didUpdateWidget` 只清理数据更新后超长的激活索引；`tooltip.show == false` 时不响应手势、不显示 Tooltip 与十字线。
+- **可见窗口按 build 时过滤**：每次 build 计算 layout 后，仅当某轴的激活索引满足 `layout.xAxes[axisIndex].isVisible(index)` 时，该轴才画十字线、画高亮点并进入 Tooltip 分组；索引越界或不在窗口内一律按无激活处理。dataZoom 平移只改窗口状态、不会触发 `didUpdateWidget`，所以必须在 build/布局结果上过滤，不能只在 `didUpdateWidget` 清理；平移回来后可重新生效（激活索引并未被清除）。
+- **激活状态转移规则**（每轴独立保存；`_activeIndices` 长度与 `xAxes` 对齐，`null` 表示未激活）：
+  | 事件 | `_activeIndices` 处理 | 绘制/交互结果 |
+  |---|---|---|
+  | 指针在绘图区横向范围内点击/拖动/长按 | 每条 X 轴写为 `indexAtX(axis, dx)` 的结果（空轴为 `null`） | 按 4.6 过滤后画十字线/高亮点/Tooltip |
+  | 指针在绘图区横向范围外 | 不变 | 不变 |
+  | dataZoom 平移/滑块跳转 | **不清空** | build 时按当前窗口 `isVisible` 过滤；平移回来可重新显示原激活 |
+  | `didUpdateWidget`：新 option `tooltip.show == false`（含 true→false 切换） | **全部清空为 `null`**（与现状 `chart_view.dart:132-135` 关闭 tooltip 时清空一致） | 关闭期间不响应手势、不画十字线/高亮点/Tooltip；之后重新开启 `tooltip.show == true` **不恢复旧激活**，直到用户再次点击/拖动产生新的激活 |
+  | `didUpdateWidget`：`tooltip.show` 保持 `true` 或 false→true | 逐轴清除 `index >= 新 option 所绑 X 轴类目总数`（越界）的索引；其它保留 | 若旧的激活索引在新数据下仍有效则继续生效（与现状仅清越界/关闭一致） |
+  | `tooltip.show == false` 期间 build | 不变（维持空） | 不读也不写激活状态；`rawActive` 恒按无激活处理 |
+  - 实现上 `didUpdateWidget` 在 `!option.tooltip.show` 时把 `_activeIndices` 全部置 `null`，否则仅剔除越界项；build 里若 `!option.tooltip.show` 则不渲染任何十字线/高亮点/Tooltip、手势处理直接返回。
 
 ### 4.7 绘制层叠与 zIndex
 
@@ -502,19 +602,45 @@ class ChartPainter extends CustomPainter {
 
 - `pubspec.yaml` 版本 `0.1.0` → `0.2.0`。不打 tag、不发布 pub.dev（发布需另行确认）。
 
-### 5.1 破坏性变更与迁移说明（必须覆盖）
+### 5.1 公开 API 变更清单与迁移说明（必须覆盖）
 
-以下条目必须同时出现在两端 CHANGELOG 的 0.2.0 记录、首条 breaking 提交正文的 `BREAKING CHANGE:` 段、PR 描述与 README 迁移提示中：
+两端 CHANGELOG 的 0.2.0 记录严格按 AGENTS.md:96 规定的五组同步更新：英文 `Added` / `Changed` / `Fixed` / `Removed` / `Security`，中文「新增 / 变更 / 修复 / 移除 / 安全」；五组标题全部出现，无内容的组写 `None` /「无」。本节表格即各组的权威清单，每个公开符号逐个归组，不得遗漏，也不得另立主题分组。`归属提交` 列为承载该变更的提交（简称：`axes!` = `feat(axes)!`、`labels!` = `feat(labels)!`、`symbol` = `feat(series): add line symbol shapes`、`zIndex` = `feat(series): add zIndex layering`）。
 
-1. `ChartOption.xAxis` / `yAxis` 删除，改为列表 `xAxes` / `yAxes`（各 1..2 条）；系列用 `xAxisIndex` / `yAxisIndex` 绑定，轴用 `position` 指定位置。
-2. `ChartTooltipData` 的 `index`、`category`、`items` 移除，改为 `groups: List<ChartTooltipGroup>`；自定义 `TooltipOption.builder` 需改读 `data.groups`。
-3. `ChartLayout` 公开结构重构（签名见 3.5）：旧构造与 `ticks`、`yLabels`、`xLabels`、`totalCount`、`firstIndex`、`lastIndex`、`bandStep`、`windowStart`、`windowSpan`、`visibleCount`、`isVisible`、`xOfIndex`、`yForValue` 全部移除；新增 `xAxes` / `yAxes`（`XAxisLayout` / `YAxisLayout`）与 `xOf(xAxisIndex, dataIndex)`、`indexAtX(xAxisIndex, dx)`、`yOf(yAxisIndex, value)`；`computeChartLayout` 参数不变但返回结构 breaking。
-4. `ChartPainter`（签名见 3.6）：`int? activeIndex` 移除，改为 `List<int?> activeIndices`（默认 `const <int?>[]`）；新增 `required TextStyle dataLabelBaseStyle` 构造参数。
-5. 以下为向后兼容的新增（列入 Added，不属 breaking）：`LabelOption`、`LabelPosition`、`ChartLabelData`、`ChartLabelFormatter`、`ChartLabelBuilder`、`LineSeriesOption.symbolShape`、`SeriesOption.zIndex`、`SplitLineOption`、`validateChartOption`。
+**Added（新增，向后兼容；两端 CHANGELOG 的 Added 组按此列出）**
+
+| 公开符号 | 说明 | 归属提交 |
+|---|---|---|
+| `XAxisPosition`（`bottom`、`top`） | 新增枚举 | axes! |
+| `YAxisPosition`（`left`、`right`） | 新增枚举 | axes! |
+| `SplitLineOption`（`show = true`） | 新增类 | axes! |
+| `validateChartOption(ChartOption)` | 新增顶层校验函数 | axes! |
+| `LabelOption`、`LabelPosition`、`ChartLabelData`、`ChartLabelFormatter`、`ChartLabelBuilder` | 新增标签配置/类型 | labels! |
+| `SeriesOption.label` | 新增可选字段，默认 `const LabelOption()`（默认关闭） | labels! |
+| `LineSeriesOption.symbolShape` | 新增可选字段，默认 `null` 即圆 | symbol |
+| `SeriesOption.zIndex` | 新增可选字段，默认 `0` | zIndex |
+
+**Changed（含全部破坏性变更；每项须出现在对应提交的 `BREAKING CHANGE:` 段、两端 CHANGELOG 的 Changed 组、PR 描述与 README 迁移示例）**
+
+| 公开符号 | 变更与迁移 | 归属提交 |
+|---|---|---|
+| `ChartOption.xAxis`、`ChartOption.yAxis` | 删除单数字段，改为 `required List<CategoryAxisOption> xAxes`、`List<ValueAxisOption> yAxes`（各 1..2 条，非法抛 `ArgumentError`）。迁移：`xAxis: CategoryAxisOption(...)` → `xAxes: const [CategoryAxisOption(...)]`；`yAxis: ValueAxisOption(...)` → `yAxes: const [ValueAxisOption(...)]`（默认值已是单条 `ValueAxisOption()`，可省略） | axes! |
+| `CategoryAxisOption` | 新增可选字段 `XAxisPosition? position`（默认：索引 0 为 bottom，索引 1 取索引 0 相反侧）；属于双轴改造的轴配置变更 | axes! |
+| `ValueAxisOption` | 新增可选字段 `YAxisPosition? position`（默认：索引 0 为 left，索引 1 取索引 0 相反侧）与 `SplitLineOption splitLine`（默认 `SplitLineOption()`）；仅数值 Y 轴有 splitLine | axes! |
+| `SeriesOption` | 新增可选字段 `int xAxisIndex = 0`、`int yAxisIndex = 0`（系列绑定到哪条轴）；属双轴改造的系列配置变更 | axes! |
+| `ChartTooltipData` | 删除 `index`、`category`、`items`，改为 `required List<ChartTooltipGroup> groups`；同时新增公开类 `ChartTooltipGroup`（`xAxisIndex`、`index`、`category`、`items`，每个分组只含 `series.xAxisIndex == xAxisIndex` 的系列）。迁移：自定义 `TooltipOption.builder` 由 `data.category/data.items` 改为 `data.groups.single.category/items`（单轴）或遍历 `data.groups`（双轴） | axes! |
+| `ChartLayout`、`computeChartLayout` | 公开结构重构（签名见 3.5）：删除旧构造与 `ticks`、`yLabels`、`xLabels`、`totalCount`、`firstIndex`、`lastIndex`、`bandStep`、`windowStart`、`windowSpan`、`visibleCount`、`isVisible`、`xOfIndex(int index)`、`yForValue(double value)`、`indexAtX(double dx)`；新增 `List<XAxisLayout> xAxes`、`List<YAxisLayout> yAxes`（两个新公开类，均带 `plotRect` 轴内映射方法）与转发方法 `xOf(xAxisIndex, dataIndex)`、`indexAtX(xAxisIndex, dx)`、`yOf(yAxisIndex, value)`。迁移：`xOfIndex(i)` → `xOf(xAxisIndex, i)`（或 `layout.xAxes[xAxisIndex].xOf(i)`）；`yForValue(v)` → `yOf(yAxisIndex, v)`（或 `layout.yAxes[yAxisIndex].yOf(v)`）；**`indexAtX(dx)` → `indexAtX(xAxisIndex, dx)`（或 `layout.xAxes[xAxisIndex].indexAtX(dx)`）**；`totalCount/firstIndex/lastIndex/bandStep/windowStart/windowSpan/visibleCount/isVisible` → `layout.xAxes[xAxisIndex]` 的同名字段/方法；`ticks/yLabels` → `layout.yAxes[yAxisIndex].ticks/labels`；`xLabels` → `layout.xAxes[xAxisIndex].labels`。`computeChartLayout` 参数列表不变、返回结构 breaking | axes! |
+| `ChartPainter`（activeIndices） | 删除 `int? activeIndex` 字段与构造参数，改为 `List<int?> activeIndices = const <int?>[]`；`shouldRepaint` 增加比较 | axes! |
+| `ChartPainter`（dataLabelBaseStyle） | 新增 `required TextStyle dataLabelBaseStyle` 构造参数；直接构造 `ChartPainter` 的调用方必须传入数据标签基底样式（`ChartView` 自行传入主题样式） | labels! |
+
+**Fixed**：本版本无缺陷修复，写 `None` /「无」。
+
+**Removed**：上述迁移中被删除的旧字段/旧成员已并入 Changed 的对应条目，不重复列出；本组写 `None` /「无」。
+
+**Security**：无，写 `None` /「无」。
 
 ### 5.2 README、CHANGELOG 与 AGENTS
 
-- **CHANGELOG 分组**：0.2.0 记录严格按 `Added` / `Changed` / `Removed` / `Security`（必要时加 `Fixed`）分组，破坏性变更与迁移说明归入 `Changed` / `Removed`；英文版保留这些标题，中文版用对应的「新增 / 变更 / 移除 / 安全 / 修复」。0.1.0 历史记录保留原主题分组并翻译到英文版。两个版本的 0.2.0 都不写发布日期（未发布）。
+- **CHANGELOG 分组**：不放宽 AGENTS.md:96。0.2.0 记录严格按 `Added` / `Changed` / `Fixed` / `Removed` / `Security` 五组同步更新；英文版使用这五个标题，中文版用「新增 / 变更 / 修复 / 移除 / 安全」；五组全部出现，无内容的组写 `None` /「无」，破坏性变更及其迁移说明按 5.1 表格归入 `Changed`。0.1.0 历史记录保持原主题分组与内容，英文版只做翻译，不改写已发布历史。两个版本的 0.2.0 都不写发布日期（未发布）。
 - `CHANGELOG.md`：英文默认版。`CHANGELOG.zh-CN.md`：中文版。两版顶部互链、内容等价，均包含 5.1 的迁移清单与新增功能。
 - `README.md`：英文默认版。翻译现有全部章节并更新到 0.2.0 API：安装、快速开始、交互说明、配置速查（含 `xAxes` / `yAxes` / `position` / `splitLine` / `label` / `symbolShape` / `zIndex` / 分组 Tooltip 数据）、高级示例（含 0.1→0.2 迁移）、颜色与主题、导出 API 一览、已知限制、常见问题、开发与验证、仓库结构。顶部语言切换：`English | [简体中文](README.zh-CN.md)`。
 - `README.zh-CN.md`：中文版，与英文版章节一一对应、内容等价；顶部：`[English](README.md) | 简体中文`；沿用现有中文正文为基础更新。两版共用 `doc/images/` 图片。
@@ -543,17 +669,30 @@ CI 仍固定 Flutter `3.38.2`，不改 CI 配置。
 ### 6.2 测试矩阵
 
 - **轴解析与校验**：默认位置（单轴 bottom/left；双轴 second 取相反侧）、显式位置、非法轴数量、重复位置、越界 `xAxisIndex` / `yAxisIndex` 由 `validateChartOption` 抛 `ArgumentError`；**空数据下非法配置仍抛错**（校验先于空态，`ChartView` 与 `computeChartLayout` 两条入口都测）。
-- **布局**：双 Y 轴各自范围与刻度（含柱状绑定轴 include 0）、左/右 Y 标签与轴名位置、顶部/底部 X 标签与抽稀；双 X 独立 `data` 与不同长度的带宽/位置；dataZoom 比例分别作用于两轴；dataZoom 不改 Y 范围；**空类目 X 轴哨兵**：`totalCount = 0` 时 `windowStart = 0`、`windowSpan = 0`、`bandStep = 0`、`firstIndex = 0`、`lastIndex = -1`、`labels` 为空、`visibleCount = 0`、`isVisible` 恒 `false`、`xOf` 返回 `double.nan`、`indexAtX` 返回 `null`，不出现除零/Infinity；部分轴无类目时其它轴正常。
+- **布局**：双 Y 轴各自范围与刻度（含柱状绑定轴 include 0）、左/右 Y 标签与轴名位置（无右轴时右侧仅 `padding.right`，单轴布局与现状一致）、顶部/底部 X 标签与抽稀；双 X 独立 `data` 与不同长度的带宽/位置；dataZoom 比例分别作用于两轴；dataZoom 不改 Y 范围；**空类目 X 轴哨兵**：`totalCount = 0` 时 `windowStart = 0`、`windowSpan = 0`、`bandStep = 0`、`firstIndex = 0`、`lastIndex = -1`、`labels` 为空、`visibleCount = 0`、`isVisible` 恒 `false`、`XAxisLayout.xOf` 返回 `double.nan`、`XAxisLayout.indexAtX` 返回 `null`，不出现除零/Infinity；部分轴无类目时其它轴正常。
+- **轴内映射与转发**：`XAxisLayout.xOf` / `indexAtX` 与 `YAxisLayout.yOf` 按 4.2 计算；`ChartLayout.xOf/indexAtX/yOf` 对越界轴索引与不可绘制布局返回哨兵，对有效索引与轴内方法结果一致。
+- **zoom 归一化（直接调用 `computeChartLayout`）**：入口对越界 `zoomStart/zoomEnd`（如 `-0.5, 1.5`）先 clamp；`zoomEnd <= zoomStart`（如 `0.8, 0.2`、`0.5, 0.5`）与 NaN/Infinity 回退为 `0..1`；`ChartView` 经同一入口得到相同窗口。
 - **不可绘制尺寸**：`plotRect` 宽高 ≤ 0 时 `isDrawable = false`、`xAxes`/`yAxes` 为空、映射走哨兵。
 - **splitLine**：默认每数值 Y 轴 `true`；`SplitLineOption(show: false)` 只关闭该轴；两条 Y 轴的刻度网格都绘制；分类 X 轴无竖向网格线。
 - **系列绑定**：折线/柱状使用各自 `xAxisIndex`、`yAxisIndex`；面积零基线用所绑 Y 轴；不同 X 轴的柱各自分组；同 X 轴不同 Y 轴柱同组且槽位/宽度按声明顺序固定。
 - **symbol**：`symbolShape` 四值、默认 `null` 为圆；改图例形状不影响 symbol，改 symbol 不影响图例；`showSymbol: false` 仍可显示标签；保留单点兜底点（半径 = `lineWidth`，不受 `symbolShape` 影响）。
-- **标签**：默认关闭；默认文本原始值；formatter 文本；builder Widget 与优先级；空字符串跳过；位置六种及边缘内移/裁剪；`hideOverlap` 关闭不隐藏、开启按 4.7 逆序优先级隐藏且不影响 Widget 标签；0 值柱仍出 `"0"` 标签；null/窗口外/隐藏系列不出标签；动画期间值为最终值而位置变化（widget 测试在动画中途断言）；Widget 标签层随动画 tick 重建并更新位置，纯 Canvas 文本标签不重建 Widget 树。
-- **Tooltip 与十字线**：单轴行为不回退（分组内数据、formatter、隐藏系列跳过、`tooltip.show = false`）；双 X 各自吸附、分组、锚点与高亮点；自定义 builder 收到分组数据；dataZoom 平移后窗口外的激活索引不画十字线、不画高亮点、不进入 Tooltip（在 build 的 layout 上过滤，不依赖 `didUpdateWidget`）。
+- **标签**：默认关闭；默认文本原始值；formatter 文本；builder Widget 与优先级；空字符串跳过；位置六种及边缘内移/裁剪；`hideOverlap` 关闭不隐藏、开启按 4.7 逆序优先级隐藏且不影响 Widget 标签；0 值柱仍出 `"0"` 标签；null/窗口外/隐藏系列不出标签；**调用边界**：`label.show == false` 或被图例隐藏（因子 ≤ 0.001）的系列不调用 `formatter` 与 `builder`，显隐动画因子升过 0.001 后才调用；动画期间值为最终值而位置变化（widget 测试在动画中途断言）；Widget 标签层随动画 tick 重建并更新位置，纯 Canvas 文本标签不重建 Widget 树。
+- **Widget 标签层**：子项用 `ValueKey('fl_device_charts_widget_label_<seriesIndex>_<dataIndex>')` 定位；按实际布局尺寸摆放（超宽左对齐、裁剪到绘图区）；叠放顺序复用系列排序；`IgnorePointer` 不拦截手势；位于 Canvas 之上、Tooltip 之下（激活 Tooltip 时 Tooltip 视觉在上层）。
+- **Tooltip 与十字线**：单轴行为不回退（分组内数据、formatter、隐藏系列跳过、`tooltip.show = false`）；双 X 各自吸附、分组、锚点与高亮点；**分组归属**：每条 X 轴只列出 `series.xAxisIndex == xAxisIndex` 的系列，不会串入其它轴的系列、也不重复；自定义 builder 收到分组数据；dataZoom 平移后窗口外的激活索引不画十字线、不画高亮点、不进入 Tooltip（在 build 的 layout 上过滤，不依赖 `didUpdateWidget`），平移回来原激活可重新显示；**状态转移**：`tooltip.show` 由 true 变 false 时激活索引全部清空，重新开启不恢复旧激活；数据更新只清越界索引，仍有效的索引保留；`tooltip.show == false` 时手势无响应。
 - **zIndex**：排序稳定；同值保持声明顺序；柱宽/槽位不变；图例与 Tooltip 顺序不变；Canvas 标签随系列层；`hideOverlap` 与 Widget 标签排序复用同一排序器；网格线在全部系列之下、轴标签/轴名/十字线在全部系列之上。
 - **公开签名**：`validateChartOption`、`XAxisLayout`、`YAxisLayout`、`ChartLayout`、`ChartPainter` 可按 3.1 / 3.5 / 3.6 的冻结签名从 barrel 导入；旧字段不再存在（迁移后的测试与 example 编译通过）。
 - **空态**：完全无类目/无非有限值回退占位；部分轴无类目仍绘制其它轴；空态不绕过校验。
-- **文档**：README/CHANGELOG 中英文文件存在且包含互链；CHANGELOG 0.2.0 按 `Added` / `Changed` / `Removed` / `Security` 分组且含 5.1 全部迁移条目；版本 `0.2.0`；导出 API 与 barrel 对齐；README 动画说明与 Widget 标签限制已更新。
+- **纯文字文档项不在本矩阵做自动测试**（避免与提交顺序冲突），由 6.3 人工验收。
+
+### 6.3 人工验收（PR 检查清单，不写入 `test/`）
+
+以下为纯文档/元数据项，由维护者或评审在合并前人工核对，不写成 `flutter test` 用例：
+
+- README 中英文文件存在且顶部互相链接，章节一一对应；CHANGELOG 中英文文件存在且互链。
+- CHANGELOG 0.2.0 严格按 `Added` / `Changed` / `Fixed` / `Removed` / `Security`（中文五组）分组且无内容组写「无」，并逐个包含 5.1 表格列出的公开符号与迁移说明。
+- `pubspec.yaml` 版本为 `0.2.0`（由最后的 `chore(release)` 提交写入）；各提交标题/正文中的版本与 CHANGELOG 目标版本一致。
+- README 的导出 API 一览与 `lib/fl_device_charts.dart` 的 barrel 导出逐项对齐。
+- README「交互说明」「配置速查」「已知限制」及 AGENTS.md 已按 5.2 更新（动画重建边界、Widget 标签限制、双 X 分组 Tooltip、symbol 独立覆盖、splitLine 仅数值 Y 轴）。
 
 ## 7. 交付方式
 
@@ -564,12 +703,12 @@ CI 仍固定 Flutter `3.38.2`，不改 CI 配置。
 - PR 描述必须包含：改动内容与动机、关联需求、维护者确认记录（第 2 节 4 条）、规则豁免说明、验证命令与结果、风险与未覆盖部分、5.1 迁移说明。
 - 提交拆分：每个提交只做一类事、每个提交前都通过仓库根与 `example/` 的完整 analyze/test；功能提交自带对应测试与 example 演示，不得塞进 `docs:` 提交：
   1. `docs: add design spec for chart features 0.2.0`（本规格；后续评审修订为独立 `docs: revise spec after design review` 提交）
-  2. `feat(axes)!: switch to axis lists with dual x and y support` — 模型、校验、布局、绘制、交互/分组 Tooltip、现有测试与 example 迁移，以及双轴的布局/widget/example 测试；正文含 `BREAKING CHANGE:` 段，逐条列出 5.1 第 1–4 项。
-  3. `feat(labels): add data labels for line and bar series` — 标签、对应测试、example 标签演示（文本 formatter + Widget builder、位置、hideOverlap）。
+  2. `feat(axes)!: switch to axis lists with dual x and y support` — 轴模型与配置（`xAxes`/`yAxes`、`XAxisPosition`/`YAxisPosition`、`position`、`splitLine`、`xAxisIndex`/`yAxisIndex`）、`validateChartOption`、布局（`XAxisLayout`/`YAxisLayout`/`computeChartLayout`）、绘制与交互/分组 Tooltip（`ChartTooltipData`/`ChartTooltipGroup`、`ChartPainter.activeIndices`）、现有测试与 example 迁移到新 API，以及双轴的布局/widget/example 测试；**不含**任何数据标签 API（`dataLabelBaseStyle` 不在此提交）。正文含 `BREAKING CHANGE:` 段，逐条列出 5.1 Changed 表中归属 `axes!` 的破坏性条目（`ChartOption.xAxis/yAxis`、`ChartTooltipData` 分组、`ChartLayout`、`ChartPainter.activeIndices`）。
+  3. `feat(labels)!: add data labels for line and bar series` — `LabelOption` / `LabelPosition` / `ChartLabelData` / 回调类型、`SeriesOption.label`、内部 `LabelGeometry` 与 `_WidgetLabelLayer`、`ChartPainter.dataLabelBaseStyle`（required，本提交引入）、对应测试、example 标签演示（文本 formatter + Widget builder、位置、hideOverlap）。因 `ChartPainter` 新增 required 参数，本提交也带 `!`，正文 `BREAKING CHANGE:` 只写 `ChartPainter` 新增 `required TextStyle dataLabelBaseStyle`（其余标签 API 为向后兼容新增）。
   4. `feat(series): add line symbol shapes` — `symbolShape`、对应测试、example symbol 演示（含与图例独立）。
   5. `feat(series): add zIndex layering` — `zIndex`、对应测试、example 叠层演示。
   6. `docs: add bilingual readme and changelog for 0.2.0` — README 中英文、CHANGELOG 中英文、AGENTS.md、截图；不含代码、测试或 example 逻辑改动。
-  7. `chore(release): bump version to 0.2.0` — 只改版本号。
+  7. `chore(release): bump version to 0.2.0` — 只改 `pubspec.yaml` 的版本号一行。docs 提交时 `pubspec.yaml` 仍为 `0.1.0` 属预期（CHANGELOG 写的是目标版本，版本号由本提交对齐）；纯文档项按 6.3 人工验收，不作为自动测试。
 - 合并：CI `test` 全绿、diff 自查后，等维护者明确同意；只能 Squash and merge，合并后自动删除来源分支。代理不自行批准或合并。
 
 ## 8. 明确不做
