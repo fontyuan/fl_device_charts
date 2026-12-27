@@ -14,6 +14,24 @@ Widget _barLegendIcon(Color color, double size) {
 
 String _percentFormatter(num value) => '${value.toStringAsFixed(0)}%';
 
+String _wanLabelFormatter(ChartLabelData data) => '${data.value}万';
+
+/// 带小图标的 Widget 数据标签。
+Widget _buildOrderLabel(BuildContext context, ChartLabelData data) {
+  final Color color = Theme.of(context).colorScheme.onSurfaceVariant;
+  return Row(
+    mainAxisSize: MainAxisSize.min,
+    children: <Widget>[
+      Icon(Icons.shopping_cart_outlined, size: 10, color: color),
+      const SizedBox(width: 2),
+      Text(
+        '${data.value}',
+        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: color),
+      ),
+    ],
+  );
+}
+
 /// 柱状图示例的自定义 Tooltip 内容。
 Widget _buildBarTooltip(BuildContext context, ChartTooltipData data) {
   final ColorScheme colorScheme = Theme.of(context).colorScheme;
@@ -217,6 +235,33 @@ class _DemoPageState extends State<DemoPage> {
     ],
   );
 
+  static final ChartOption _labelOption = ChartOption(
+    xAxes: const <CategoryAxisOption>[
+      CategoryAxisOption(data: <String>['1月', '2月', '3月', '4月', '5月', '6月']),
+    ],
+    series: <SeriesOption>[
+      LineSeriesOption(
+        name: '客流量（万）',
+        data: const <num>[120, 150, 140, 180, 200, 170],
+        smooth: true,
+        label: LabelOption(
+          show: true,
+          position: LabelPosition.top,
+          formatter: _wanLabelFormatter,
+          hideOverlap: true,
+        ),
+      ),
+      BarSeriesOption(
+        name: '订单量（万单）',
+        data: const <num>[80, 110, 100, 130, 150, 120],
+        label: LabelOption(
+          show: true,
+          builder: _buildOrderLabel,
+        ),
+      ),
+    ],
+  );
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -254,6 +299,12 @@ class _DemoPageState extends State<DemoPage> {
             title: '双 Y 轴 + 双 X 轴',
             subtitle: '左轴看销售额、右轴看利润率；底部为月份类目轴、顶部为季度类目轴（各自独立带宽）。Tooltip 按 X 轴分组显示',
             child: ChartView(option: _dualAxisOption, height: 340),
+          ),
+          const SizedBox(height: 16),
+          _ChartCard(
+            title: '数据标签（文本 formatter + 带图标 Widget builder）',
+            subtitle: '折线在点上方显示自定义文本（hideOverlap 开启，重叠时自动隐藏）；柱状用 Row + Icon 自定义 Widget 标签展示数值',
+            child: ChartView(option: _labelOption, height: 340),
           ),
         ],
       ),

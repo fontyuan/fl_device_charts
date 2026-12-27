@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:fl_device_charts/src/model/chart_option.dart';
 import 'package:fl_device_charts/src/render/chart_layout.dart';
+import 'package:fl_device_charts/src/render/label_geometry.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
@@ -20,6 +21,7 @@ class ChartPainter extends CustomPainter {
     required this.option,
     required this.layout,
     required this.labelStyle,
+    required this.dataLabelBaseStyle,
     required this.gridColor,
     required this.crosshairColor,
     required this.surfaceColor,
@@ -36,6 +38,9 @@ class ChartPainter extends CustomPainter {
   final ChartOption option;
   final ChartLayout layout;
   final TextStyle labelStyle;
+
+  /// 数据标签的基底文字样式（主题 textTheme.labelSmall 的回退值），与轴标签样式独立。
+  final TextStyle dataLabelBaseStyle;
   final Color gridColor;
   final Color crosshairColor;
 
@@ -81,23 +86,13 @@ class ChartPainter extends CustomPainter {
     if (seriesIndex < 0 || seriesIndex >= option.series.length) {
       return null;
     }
-    final List<num?> target = option.series[seriesIndex].data;
-    if (dataIndex < 0 || dataIndex >= target.length) {
-      return null;
-    }
-    final num? raw = target[dataIndex];
-    if (raw == null || !raw.isFinite) {
-      return null;
-    }
-    final double to = raw.toDouble();
-    final double t = _progress;
-    if (t >= 1 || seriesIndex >= fromData.length) {
-      return to;
-    }
-    final List<num?> fromSeries = fromData[seriesIndex];
-    final double from = dataIndex < fromSeries.length ? (fromSeries[dataIndex]?.toDouble() ?? 0) : 0;
-    final double safeFrom = from.isFinite ? from : 0;
-    return safeFrom + (to - safeFrom) * t;
+    return LabelGeometry.animatedValue(
+      fromData: fromData,
+      series: option.series[seriesIndex],
+      seriesIndex: seriesIndex,
+      dataIndex: dataIndex,
+      progress: _progress,
+    );
   }
 
   @override
@@ -154,7 +149,10 @@ class ChartPainter extends CustomPainter {
       }
     }
 
-    for (int i = 0; i < option.series.length; i++) {
+    final List<int> drawOrder = _seriesDrawOrder();
+    final List<_CanvasLabelPlan> labelPlans = _buildCanvasLabelPlans(drawOrder, barSlots, barCounts);
+    final Set<LabelKey> keptLabels = _resolveKeptLabels(labelPlans, drawOrder);
+    for (final int i in drawOrder) {
       final double factor = _factor(i);
       if (factor <= 0.001) {
         continue;
@@ -179,8 +177,169 @@ class ChartPainter extends CustomPainter {
         case LineSeriesOption():
           _paintLineSeries(canvas, series, color, i, xAxis, yAxis);
       }
+      for (final _CanvasLabelPlan plan in labelPlans) {
+        if (plan.key.seriesIndex == i && keptLabels.contains(plan.key)) {
+          plan.painter.paint(canvas, plan.rect.topLeft);
+        }
+      }
+    }
+    for (final _CanvasLabelPlan plan in labelPlans) {
+      plan.painter.dispose();
     }
     canvas.restore();
+  }
+
+  /// 系列绘制顺序；zIndex 实现在这里排序。
+  List<int> _seriesDrawOrder() {
+    return <int>[for (int i = 0; i < option.series.length; i++) i];
+  }
+
+  /// 构建所有可见 Canvas 文本标签的绘制计划（不含 Widget builder 标签）。
+  List<_CanvasLabelPlan> _buildCanvasLabelPlans(
+    List<int> drawOrder,
+    List<int> barSlots,
+    Map<int, int> barCounts,
+  ) {
+    final List<_CanvasLabelPlan> plans = <_CanvasLabelPlan>[];
+    final double progress = _progress;
+    for (final int seriesIndex in drawOrder) {
+      final SeriesOption series = option.series[seriesIndex];
+      final LabelOption label = series.label;
+      if (!label.show || label.builder != null) {
+        continue;
+      }
+      final double factor = _factor(seriesIndex);
+      if (factor <= labelVisibilityEpsilon) {
+        continue;
+      }
+      final XAxisLayout xAxis = layout.xAxes[series.xAxisIndex];
+      final YAxisLayout yAxis = layout.yAxes[series.yAxisIndex];
+      final List<int> indices = LabelGeometry.visibleLabelIndices(
+        series: series,
+        axis: xAxis,
+        visibilityFactor: factor,
+      );
+      for (final int dataIndex in indices) {
+        final double? animated = LabelGeometry.animatedValue(
+          fromData: fromData,
+          series: series,
+          seriesIndex: seriesIndex,
+          dataIndex: dataIndex,
+          progress: progress,
+        );
+        if (animated == null) {
+          continue;
+        }
+        final num rawValue = series.data[dataIndex]!;
+        final bool isBar = series is BarSeriesOption;
+        final Rect anchor;
+        if (series is BarSeriesOption) {
+          anchor = LabelGeometry.barRect(
+            series: series,
+            dataIndex: dataIndex,
+            animatedValue: animated,
+            visibilityFactor: factor,
+            xAxis: xAxis,
+            yAxis: yAxis,
+            slot: barSlots[seriesIndex],
+            slotCount: barCounts[series.xAxisIndex] ?? 1,
+            plotRect: layout.plotRect,
+          );
+        } else if (series is LineSeriesOption) {
+          anchor = LabelGeometry.lineAnchorRect(
+            series: series,
+            dataIndex: dataIndex,
+            animatedValue: animated,
+            xAxis: xAxis,
+            yAxis: yAxis,
+          );
+        } else {
+          continue;
+        }
+        final ChartLabelData data = _labelData(series, seriesIndex, dataIndex, rawValue);
+        final String text = label.formatter?.call(data) ?? data.defaultText;
+        if (text.isEmpty) {
+          continue;
+        }
+        final LabelPosition resolved = LabelGeometry.resolvePosition(
+          position: label.position,
+          isBar: isBar,
+          rawValue: rawValue,
+        );
+        final Color baseColor = label.color ?? option.colorOf(seriesIndex);
+        final TextStyle style = dataLabelBaseStyle.copyWith(
+          color: baseColor.withValues(alpha: baseColor.a * factor),
+          fontSize: label.fontSize ?? dataLabelBaseStyle.fontSize,
+          fontWeight: label.fontWeight ?? dataLabelBaseStyle.fontWeight,
+        );
+        final TextPainter painter = TextPainter(
+          text: TextSpan(text: text, style: style),
+          textDirection: textDirection,
+          textScaler: textScaler,
+          maxLines: 1,
+        )..layout();
+        final Rect preferred = LabelGeometry.preferredRect(
+          anchor: anchor,
+          resolvedPosition: resolved,
+          labelSize: painter.size,
+        );
+        final Rect finalRect = LabelGeometry.clampToPlot(preferred, layout.plotRect);
+        plans.add(
+          _CanvasLabelPlan(
+            key: LabelKey(seriesIndex, dataIndex),
+            rect: finalRect,
+            painter: painter,
+          ),
+        );
+      }
+    }
+    return plans;
+  }
+
+  ChartLabelData _labelData(SeriesOption series, int seriesIndex, int dataIndex, num rawValue) {
+    return ChartLabelData(
+      seriesIndex: seriesIndex,
+      dataIndex: dataIndex,
+      series: series,
+      seriesName: series.name,
+      value: rawValue,
+      defaultText: rawValue.toString(),
+      category: option.xAxes[series.xAxisIndex].data[dataIndex],
+      xAxisIndex: series.xAxisIndex,
+      yAxisIndex: series.yAxisIndex,
+      color: option.colorOf(seriesIndex),
+    );
+  }
+
+  /// hideOverlap：只处理开启 hideOverlap 的 Canvas 文本标签；按“最上层优先”贪心保留。
+  /// 未开启 hideOverlap 的标签始终保留，也不作为障碍参与重叠判定。
+  Set<LabelKey> _resolveKeptLabels(List<_CanvasLabelPlan> plans, List<int> drawOrder) {
+    final Set<LabelKey> participating = <LabelKey>{};
+    final List<LabelOverlapItem> items = <LabelOverlapItem>[];
+    for (int oi = drawOrder.length - 1; oi >= 0; oi--) {
+      final int seriesIndex = drawOrder[oi];
+      final LabelOption label = option.series[seriesIndex].label;
+      if (!label.hideOverlap || label.builder != null) {
+        continue;
+      }
+      final List<_CanvasLabelPlan> seriesPlans = <_CanvasLabelPlan>[
+        for (final _CanvasLabelPlan plan in plans)
+          if (plan.key.seriesIndex == seriesIndex) plan,
+      ];
+      for (int k = seriesPlans.length - 1; k >= 0; k--) {
+        final _CanvasLabelPlan plan = seriesPlans[k];
+        participating.add(plan.key);
+        items.add(LabelOverlapItem(key: plan.key, rect: plan.rect));
+      }
+    }
+    if (participating.isEmpty) {
+      return <LabelKey>{for (final _CanvasLabelPlan plan in plans) plan.key};
+    }
+    final Set<LabelKey> keptByOverlap = LabelGeometry.resolveOverlap(items);
+    return <LabelKey>{
+      for (final _CanvasLabelPlan plan in plans)
+        if (!participating.contains(plan.key) || keptByOverlap.contains(plan.key)) plan.key,
+    };
   }
 
   void _paintLineSeries(
@@ -306,18 +465,9 @@ class ChartPainter extends CustomPainter {
     double factor,
   ) {
     final int length = math.min(xAxis.totalCount, series.data.length);
-    final double bandStep = xAxis.bandStep;
-    if (length <= 0 || bandStep <= 0 || slotCount <= 0 || xAxis.visibleCount <= 0) {
+    if (length <= 0 || xAxis.bandStep <= 0 || slotCount <= 0 || xAxis.visibleCount <= 0) {
       return;
     }
-    final double defaultWidth = bandStep * 0.64 / slotCount;
-    final double maxWidth = bandStep * 0.8 / slotCount;
-    final double barWidth = math.min(series.barWidth ?? defaultWidth, maxWidth);
-    if (barWidth <= 0) {
-      return;
-    }
-    final double groupWidth = barWidth * slotCount;
-    final double zeroY = yAxis.yOf(0).clamp(layout.plotRect.top, layout.plotRect.bottom).toDouble();
     final Paint paint = Paint()
       ..color = color
       ..style = PaintingStyle.fill;
@@ -329,17 +479,21 @@ class ChartPainter extends CustomPainter {
       if (value == null || value == 0) {
         continue;
       }
-      final double centerX = xAxis.xOf(i) - groupWidth / 2 + barWidth * (slot + 0.5);
-      double valueY = yAxis.yOf(value).clamp(layout.plotRect.top, layout.plotRect.bottom).toDouble();
-      // 显隐动画期间柱体从 0 基线伸缩。
-      valueY = zeroY + (valueY - zeroY) * factor;
-      final double top = math.min(zeroY, valueY);
-      final double bottom = math.max(zeroY, valueY);
-      if (bottom - top <= 0) {
+      final Rect rect = LabelGeometry.barRect(
+        series: series,
+        dataIndex: i,
+        animatedValue: value,
+        visibilityFactor: factor,
+        xAxis: xAxis,
+        yAxis: yAxis,
+        slot: slot,
+        slotCount: slotCount,
+        plotRect: layout.plotRect,
+      );
+      if (rect.width <= 0 || rect.height <= 0) {
         continue;
       }
-      final Rect rect = Rect.fromLTRB(centerX - barWidth / 2, top, centerX + barWidth / 2, bottom);
-      final double radius = math.max(0, math.min(series.barRadius, math.min(barWidth, bottom - top) / 2));
+      final double radius = math.max(0, math.min(series.barRadius, math.min(rect.width, rect.height) / 2));
       final Radius corner = Radius.circular(radius);
       final bool positive = value > 0;
       final RRect rrect = RRect.fromRectAndCorners(
@@ -475,6 +629,7 @@ class ChartPainter extends CustomPainter {
         !listEquals(oldDelegate.activeIndices, activeIndices) ||
         !setEquals(oldDelegate.hiddenSeries, hiddenSeries) ||
         oldDelegate.labelStyle != labelStyle ||
+        oldDelegate.dataLabelBaseStyle != dataLabelBaseStyle ||
         oldDelegate.gridColor != gridColor ||
         oldDelegate.crosshairColor != crosshairColor ||
         oldDelegate.surfaceColor != surfaceColor ||
@@ -484,4 +639,13 @@ class ChartPainter extends CustomPainter {
         !identical(oldDelegate.fromData, fromData) ||
         !identical(oldDelegate.visibility, visibility);
   }
+}
+
+/// Canvas 文本标签的绘制计划（仅在一次 paint 内使用）。
+class _CanvasLabelPlan {
+  const _CanvasLabelPlan({required this.key, required this.rect, required this.painter});
+
+  final LabelKey key;
+  final Rect rect;
+  final TextPainter painter;
 }
