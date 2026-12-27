@@ -7,6 +7,7 @@ import 'package:fl_device_charts/src/render/chart_layout.dart';
 import 'package:fl_device_charts/src/render/chart_painter.dart';
 import 'package:fl_device_charts/src/render/label_geometry.dart';
 import 'package:fl_device_charts/src/render/legend_icon.dart';
+import 'package:fl_device_charts/src/render/series_order.dart';
 import 'package:fl_device_charts/src/widget/label_layer.dart';
 import 'package:flutter/material.dart';
 
@@ -548,7 +549,7 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
     final List<WidgetLabelPlacement> placements = <WidgetLabelPlacement>[];
     final List<Widget> children = <Widget>[];
     final double progress = _dataProgress.value;
-    for (int seriesIndex = 0; seriesIndex < option.series.length; seriesIndex++) {
+    for (final int seriesIndex in seriesDrawOrder(option)) {
       final SeriesOption series = option.series[seriesIndex];
       final LabelOption label = series.label;
       final ChartLabelBuilder? builder = label.builder;

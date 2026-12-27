@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:fl_device_charts/src/model/chart_option.dart';
 import 'package:fl_device_charts/src/render/chart_layout.dart';
 import 'package:fl_device_charts/src/render/label_geometry.dart';
+import 'package:fl_device_charts/src/render/series_order.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
@@ -189,10 +190,9 @@ class ChartPainter extends CustomPainter {
     canvas.restore();
   }
 
-  /// 系列绘制顺序；zIndex 实现在这里排序。
-  List<int> _seriesDrawOrder() {
-    return <int>[for (int i = 0; i < option.series.length; i++) i];
-  }
+  /// 系列绘制顺序（唯一排序器）：按 `(zIndex 升序, 声明索引升序)` 稳定排序；
+  /// 后绘制者覆盖先绘制者，全部默认 0 时与声明顺序一致。
+  List<int> _seriesDrawOrder() => seriesDrawOrder(option);
 
   /// 构建所有可见 Canvas 文本标签的绘制计划（不含 Widget builder 标签）。
   List<_CanvasLabelPlan> _buildCanvasLabelPlans(

@@ -298,6 +298,27 @@ class _DemoPageState extends State<DemoPage> {
     ],
   );
 
+  static const ChartOption _zIndexOption = ChartOption(
+    xAxes: <CategoryAxisOption>[
+      CategoryAxisOption(data: <String>['1月', '2月', '3月', '4月', '5月', '6月']),
+    ],
+    series: <SeriesOption>[
+      LineSeriesOption(
+        name: '高优先级（zIndex: 10）',
+        data: <num>[120, 150, 110, 170, 140, 180],
+        color: Color(0xFF5470C6),
+        lineWidth: 4,
+        zIndex: 10,
+      ),
+      LineSeriesOption(
+        name: '低优先级（zIndex: 0）',
+        data: <num>[100, 130, 150, 120, 180, 160],
+        color: Color(0xFFEE6666),
+        lineWidth: 4,
+      ),
+    ],
+  );
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -347,6 +368,12 @@ class _DemoPageState extends State<DemoPage> {
             title: '折线数据点形状（symbolShape）',
             subtitle: '数据点默认圆形且与图例互不影响：各系列分别指定圆 / 方 / 三角 / 菱形，而图例保持默认圆形',
             child: ChartView(option: _symbolOption, height: 340),
+          ),
+          const SizedBox(height: 16),
+          const _ChartCard(
+            title: '系列层级（zIndex）',
+            subtitle: '高优先级系列虽然声明在前、zIndex 更大，因此后绘制并盖在低优先级折线上方；图例与 Tooltip 仍按声明顺序排列',
+            child: ChartView(option: _zIndexOption, height: 320),
           ),
         ],
       ),

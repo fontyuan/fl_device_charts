@@ -434,6 +434,7 @@ sealed class SeriesOption {
     this.legendIconBuilder,
     this.xAxisIndex = 0,
     this.yAxisIndex = 0,
+    this.zIndex = 0,
     this.label = const LabelOption(),
   });
 
@@ -459,6 +460,10 @@ sealed class SeriesOption {
   /// 绑定的 Y 轴索引（[ChartOption.yAxes] 中的位置），默认 0。
   final int yAxisIndex;
 
+  /// 系列绘制层级，值越大越后绘制、越在上层；同值按系列声明顺序。默认 0。
+  /// 只影响绘制层叠，不影响图例、Tooltip 顺序、柱状槽位与柱宽。
+  final int zIndex;
+
   /// 数据标签配置；默认关闭。
   final LabelOption label;
 }
@@ -473,6 +478,7 @@ final class LineSeriesOption extends SeriesOption {
     super.legendIconBuilder,
     super.xAxisIndex,
     super.yAxisIndex,
+    super.zIndex,
     super.label,
     this.lineWidth = 2,
     this.smooth = false,
@@ -511,6 +517,7 @@ final class BarSeriesOption extends SeriesOption {
     super.legendIconBuilder,
     super.xAxisIndex,
     super.yAxisIndex,
+    super.zIndex,
     super.label,
     this.barWidth,
     this.barRadius = 4,
