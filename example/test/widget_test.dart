@@ -6,13 +6,13 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   testWidgets('example app renders charts, toggles legend and theme without exceptions',
       (WidgetTester tester) async {
-    await tester.binding.setSurfaceSize(const Size(480, 1000));
+    await tester.binding.setSurfaceSize(const Size(480, 1600));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
     await tester.pumpWidget(const FlDeviceChartsExampleApp());
     await tester.pumpAndSettle();
 
-    expect(find.byType(ChartView), findsNWidgets(2));
+    expect(find.byType(ChartView), findsNWidgets(3));
     expect(tester.takeException(), isNull);
 
     // 点击图例切换系列（带显隐动画）；两张图都有 legend_0，取第一张

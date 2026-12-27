@@ -1,0 +1,520 @@
+import 'package:fl_device_charts/fl_device_charts.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+const TextStyle _labelStyle = TextStyle(fontSize: 11);
+const Size _canvasSize = Size(400, 300);
+
+ChartLayout _layoutOf(
+  ChartOption option, {
+  Size size = _canvasSize,
+  double zoomStart = 0,
+  double zoomEnd = 1,
+}) {
+  return computeChartLayout(
+    size: size,
+    option: option,
+    labelStyle: _labelStyle,
+    textScaler: TextScaler.noScaling,
+    textDirection: TextDirection.ltr,
+    zoomStart: zoomStart,
+    zoomEnd: zoomEnd,
+  );
+}
+
+ChartOption _singleAxisOption() {
+  return const ChartOption(
+    xAxes: <CategoryAxisOption>[
+      CategoryAxisOption(data: <String>['一', '二', '三', '四']),
+    ],
+    series: <SeriesOption>[
+      LineSeriesOption(name: 'A', data: <num>[10, 20, 30, 40]),
+    ],
+  );
+}
+
+ChartOption _dualAxisOption({SplitLineOption rightSplitLine = const SplitLineOption()}) {
+  return ChartOption(
+    xAxes: const <CategoryAxisOption>[
+      CategoryAxisOption(data: <String>['一', '二', '三', '四']),
+      CategoryAxisOption(data: <String>['A', 'B', 'C']),
+    ],
+    yAxes: <ValueAxisOption>[
+      const ValueAxisOption(name: '左轴'),
+      ValueAxisOption(name: '右轴', formatter: (num v) => '$v%', splitLine: rightSplitLine),
+    ],
+    series: const <SeriesOption>[
+      LineSeriesOption(name: '左线', data: <num>[100, 200, 150, 180]),
+      BarSeriesOption(name: '右柱', data: <num>[0.2, 0.5, 0.4], xAxisIndex: 1, yAxisIndex: 1),
+    ],
+  );
+}
+
+Widget _wrap(ChartOption option, {double width = 360, double height = 280}) {
+  return MaterialApp(
+    home: Scaffold(
+      body: Center(
+        child: SizedBox(width: width, child: ChartView(option: option, height: height)),
+      ),
+    ),
+  );
+}
+
+Finder get _canvasFinder => find.byWidgetPredicate(
+      (Widget widget) => widget is CustomPaint && widget.painter is ChartPainter,
+    );
+
+ChartPainter _painterOf(WidgetTester tester) {
+  return tester.widget<CustomPaint>(_canvasFinder).painter! as ChartPainter;
+}
+
+Future<void> _pump(WidgetTester tester, ChartOption option) async {
+  await tester.pumpWidget(_wrap(option));
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  group('validateChartOption', () {
+    test('accepts single and dual axis configurations', () {
+      expect(() => validateChartOption(_singleAxisOption()), returnsNormally);
+      expect(() => validateChartOption(_dualAxisOption()), returnsNormally);
+      const ChartOption reversed = ChartOption(
+        xAxes: <CategoryAxisOption>[
+          CategoryAxisOption(data: <String>['a'], position: XAxisPosition.top),
+          CategoryAxisOption(data: <String>['b']),
+        ],
+        yAxes: <ValueAxisOption>[
+          ValueAxisOption(position: YAxisPosition.right),
+          ValueAxisOption(),
+        ],
+        series: <SeriesOption>[
+          LineSeriesOption(name: 's', data: <num>[1, 2], xAxisIndex: 1, yAxisIndex: 1),
+        ],
+      );
+      expect(() => validateChartOption(reversed), returnsNormally);
+    });
+
+    test('rejects invalid axis counts', () {
+      const ChartOption noX = ChartOption(xAxes: <CategoryAxisOption>[], series: <SeriesOption>[]);
+      const ChartOption noY = ChartOption(
+        xAxes: <CategoryAxisOption>[CategoryAxisOption(data: <String>['a'])],
+        yAxes: <ValueAxisOption>[],
+        series: <SeriesOption>[],
+      );
+      const ChartOption threeX = ChartOption(
+        xAxes: <CategoryAxisOption>[
+          CategoryAxisOption(data: <String>['a']),
+          CategoryAxisOption(data: <String>['b']),
+          CategoryAxisOption(data: <String>['c']),
+        ],
+        series: <SeriesOption>[],
+      );
+      const ChartOption threeY = ChartOption(
+        xAxes: <CategoryAxisOption>[CategoryAxisOption(data: <String>['a'])],
+        yAxes: <ValueAxisOption>[ValueAxisOption(), ValueAxisOption(), ValueAxisOption()],
+        series: <SeriesOption>[],
+      );
+      expect(() => validateChartOption(noX), throwsArgumentError);
+      expect(() => validateChartOption(noY), throwsArgumentError);
+      expect(() => validateChartOption(threeX), throwsArgumentError);
+      expect(() => validateChartOption(threeY), throwsArgumentError);
+    });
+
+    test('rejects conflicting axis positions', () {
+      const ChartOption bothBottom = ChartOption(
+        xAxes: <CategoryAxisOption>[
+          CategoryAxisOption(data: <String>['a'], position: XAxisPosition.bottom),
+          CategoryAxisOption(data: <String>['b'], position: XAxisPosition.bottom),
+        ],
+        series: <SeriesOption>[],
+      );
+      const ChartOption bothLeft = ChartOption(
+        xAxes: <CategoryAxisOption>[CategoryAxisOption(data: <String>['a'])],
+        yAxes: <ValueAxisOption>[
+          ValueAxisOption(position: YAxisPosition.left),
+          ValueAxisOption(position: YAxisPosition.left),
+        ],
+        series: <SeriesOption>[],
+      );
+      // 索引 0 显式 top 时，索引 1 默认取相反侧 bottom，并不冲突。
+      const ChartOption topAndDefault = ChartOption(
+        xAxes: <CategoryAxisOption>[
+          CategoryAxisOption(data: <String>['a'], position: XAxisPosition.top),
+          CategoryAxisOption(data: <String>['b']),
+        ],
+        series: <SeriesOption>[],
+      );
+      expect(() => validateChartOption(bothBottom), throwsArgumentError);
+      expect(() => validateChartOption(bothLeft), throwsArgumentError);
+      expect(() => validateChartOption(topAndDefault), returnsNormally);
+    });
+
+    test('rejects out-of-range series axis indices', () {
+      const ChartOption badX = ChartOption(
+        xAxes: <CategoryAxisOption>[CategoryAxisOption(data: <String>['a'])],
+        series: <SeriesOption>[
+          LineSeriesOption(name: 's', data: <num>[1], xAxisIndex: 1),
+        ],
+      );
+      const ChartOption negativeY = ChartOption(
+        xAxes: <CategoryAxisOption>[CategoryAxisOption(data: <String>['a'])],
+        series: <SeriesOption>[
+          LineSeriesOption(name: 's', data: <num>[1], yAxisIndex: -1),
+        ],
+      );
+      expect(() => validateChartOption(badX), throwsArgumentError);
+      expect(() => validateChartOption(negativeY), throwsArgumentError);
+    });
+
+    test('computeChartLayout throws even when data is empty', () {
+      const ChartOption noX = ChartOption(xAxes: <CategoryAxisOption>[], series: <SeriesOption>[]);
+      expect(() => _layoutOf(noX), throwsArgumentError);
+    });
+
+    testWidgets('ChartView validates before showing the empty placeholder', (WidgetTester tester) async {
+      const ChartOption invalid = ChartOption(
+        xAxes: <CategoryAxisOption>[],
+        series: <SeriesOption>[],
+      );
+      await tester.pumpWidget(_wrap(invalid));
+      expect(tester.takeException(), isA<ArgumentError>());
+      expect(find.text('暂无数据'), findsNothing);
+    });
+  });
+
+  group('ChartLayout dual axes', () {
+    test('resolves default positions and keeps independent per-axis windows', () {
+      final ChartLayout layout = _layoutOf(_dualAxisOption());
+      expect(layout.isDrawable, isTrue);
+      expect(layout.xAxes.length, 2);
+      expect(layout.yAxes.length, 2);
+      expect(layout.xAxes[0].position, XAxisPosition.bottom);
+      expect(layout.xAxes[1].position, XAxisPosition.top);
+      expect(layout.yAxes[0].position, YAxisPosition.left);
+      expect(layout.yAxes[1].position, YAxisPosition.right);
+
+      final XAxisLayout bottom = layout.xAxes[0];
+      final XAxisLayout top = layout.xAxes[1];
+      expect(bottom.totalCount, 4);
+      expect(top.totalCount, 3);
+      expect(bottom.bandStep, closeTo(layout.plotRect.width / 4, 1e-9));
+      expect(top.bandStep, closeTo(layout.plotRect.width / 3, 1e-9));
+      expect(bottom.xOf(0), closeTo(layout.plotRect.left + bottom.bandStep * 0.5, 1e-9));
+      expect(top.xOf(0), closeTo(layout.plotRect.left + top.bandStep * 0.5, 1e-9));
+      expect(layout.xOf(0, 1), bottom.xOf(1));
+      expect(layout.xOf(1, 1), top.xOf(1));
+      expect(layout.xOf(2, 0), isNaN);
+      expect(layout.indexAtX(2, layout.plotRect.center.dx), isNull);
+      expect(layout.indexAtX(0, bottom.xOf(2)), 2);
+      expect(layout.indexAtX(1, top.xOf(1)), 1);
+      expect(layout.indexAtX(0, layout.plotRect.left - 100), bottom.firstIndex);
+      expect(layout.indexAtX(0, layout.plotRect.right + 100), bottom.lastIndex);
+    });
+
+    test('keeps the single-axis right inset and adds right inset only when a right axis exists', () {
+      final ChartLayout single = _layoutOf(_singleAxisOption());
+      expect(single.plotRect.right, closeTo(_canvasSize.width - 12, 1e-9));
+      expect(single.plotRect.left, greaterThan(8));
+
+      final ChartLayout dual = _layoutOf(_dualAxisOption());
+      expect(dual.yAxes[1].position, YAxisPosition.right);
+      expect(dual.plotRect.right, lessThan(_canvasSize.width - 12));
+      expect(dual.plotRect.right, greaterThan(_canvasSize.width - 12 - 120));
+    });
+
+    test('computes each Y axis ticks from its bound series and honors splitLine', () {
+      final ChartLayout layout = _layoutOf(_dualAxisOption(rightSplitLine: const SplitLineOption(show: false)));
+      final YAxisLayout left = layout.yAxes[0];
+      final YAxisLayout right = layout.yAxes[1];
+      expect(left.ticks.min, greaterThan(0));
+      expect(right.ticks.min, 0);
+      expect(right.ticks.max, greaterThanOrEqualTo(0.5));
+      expect(left.showSplitLine, isTrue);
+      expect(right.showSplitLine, isFalse);
+      expect(layout.yOf(0, left.ticks.min), closeTo(layout.plotRect.bottom, 1e-9));
+      expect(layout.yOf(0, left.ticks.max), closeTo(layout.plotRect.top, 1e-9));
+      expect(layout.yOf(1, right.ticks.max), closeTo(layout.plotRect.top, 1e-9));
+      expect(layout.yOf(-1, 0), isNaN);
+      expect(layout.yAxes[1].yOf(0), closeTo(layout.plotRect.bottom, 1e-9));
+    });
+
+    test('uses empty-axis sentinels without dividing by zero', () {
+      const ChartOption option = ChartOption(
+        xAxes: <CategoryAxisOption>[
+          CategoryAxisOption(data: <String>['一', '二']),
+          CategoryAxisOption(data: <String>[]),
+        ],
+        series: <SeriesOption>[
+          LineSeriesOption(name: 'A', data: <num>[1, 2]),
+        ],
+      );
+      final ChartLayout layout = _layoutOf(option);
+      expect(layout.isDrawable, isTrue);
+      expect(layout.xAxes.length, 2);
+      final XAxisLayout empty = layout.xAxes[1];
+      expect(empty.totalCount, 0);
+      expect(empty.firstIndex, 0);
+      expect(empty.lastIndex, -1);
+      expect(empty.bandStep, 0);
+      expect(empty.windowStart, 0);
+      expect(empty.windowSpan, 0);
+      expect(empty.labels, isEmpty);
+      expect(empty.visibleCount, 0);
+      expect(empty.isVisible(0), isFalse);
+      expect(empty.xOf(0).isNaN, isTrue);
+      expect(empty.indexAtX(layout.plotRect.center.dx), isNull);
+      expect(layout.xAxes[0].visibleCount, 2);
+      expect(layout.xAxes[0].xOf(1).isFinite, isTrue);
+    });
+
+    test('returns non-drawable sentinels when plotRect has no positive area', () {
+      final ChartLayout layout = _layoutOf(_singleAxisOption(), size: const Size(4, 4));
+      expect(layout.isDrawable, isFalse);
+      expect(layout.plotRect, Rect.zero);
+      expect(layout.xAxes, isEmpty);
+      expect(layout.yAxes, isEmpty);
+      expect(layout.xOf(0, 0).isNaN, isTrue);
+      expect(layout.indexAtX(0, 1), isNull);
+      expect(layout.yOf(0, 1).isNaN, isTrue);
+    });
+
+    test('normalizes zoom before applying to each axis', () {
+      final ChartOption option = _dualAxisOption();
+      final ChartLayout full = _layoutOf(option);
+      final List<List<double>> fallbackInputs = <List<double>>[
+        <double>[-0.5, 1.5],
+        <double>[0.8, 0.2],
+        <double>[0.5, 0.5],
+        <double>[0.5, double.infinity],
+        <double>[double.negativeInfinity, 0.8],
+        <double>[double.nan, 0.8],
+        <double>[0.2, double.nan],
+      ];
+      for (final List<double> input in fallbackInputs) {
+        final ChartLayout layout = _layoutOf(option, zoomStart: input[0], zoomEnd: input[1]);
+        expect(layout.xAxes[0].firstIndex, full.xAxes[0].firstIndex, reason: 'zoom $input');
+        expect(layout.xAxes[0].lastIndex, full.xAxes[0].lastIndex, reason: 'zoom $input');
+        expect(layout.xAxes[1].firstIndex, full.xAxes[1].firstIndex, reason: 'zoom $input');
+        expect(layout.xAxes[1].lastIndex, full.xAxes[1].lastIndex, reason: 'zoom $input');
+      }
+
+      final ChartLayout half = _layoutOf(option, zoomStart: 0, zoomEnd: 0.5);
+      expect(half.xAxes[0].firstIndex, 0);
+      expect(half.xAxes[0].lastIndex, 1);
+      expect(half.xAxes[0].visibleCount, 2);
+      expect(half.xAxes[1].firstIndex, 0);
+      expect(half.xAxes[1].lastIndex, 0);
+      expect(half.yAxes[0].ticks.min, full.yAxes[0].ticks.min);
+      expect(half.yAxes[0].ticks.max, full.yAxes[0].ticks.max);
+    });
+
+    test('places top axis labels within canvas and deduplicates overlapping positions safely', () {
+      final ChartLayout layout = _layoutOf(_dualAxisOption());
+      final XAxisLayout top = layout.xAxes[1];
+      expect(top.labels, isNotEmpty);
+      for (final XAxisLabelLayout label in top.labels) {
+        expect(label.x, greaterThanOrEqualTo(layout.plotRect.left));
+        expect(label.x, lessThanOrEqualTo(layout.plotRect.right));
+      }
+      final XAxisLayout bottom = layout.xAxes[0];
+      expect(bottom.labels, isNotEmpty);
+      expect(layout.plotRect.top, greaterThan(8 + _labelStyle.fontSize!));
+    });
+  });
+
+  group('ChartView dual axes', () {
+    testWidgets('renders dual axes with empty secondary categories without exceptions',
+        (WidgetTester tester) async {
+      const ChartOption option = ChartOption(
+        xAxes: <CategoryAxisOption>[
+          CategoryAxisOption(data: <String>['一', '二']),
+          CategoryAxisOption(data: <String>[], position: XAxisPosition.top),
+        ],
+        series: <SeriesOption>[
+          LineSeriesOption(name: 'A', data: <num>[1, 2]),
+        ],
+      );
+      await _pump(tester, option);
+      expect(tester.takeException(), isNull);
+      final ChartPainter painter = _painterOf(tester);
+      expect(painter.layout.xAxes.length, 2);
+      expect(painter.layout.xAxes[1].totalCount, 0);
+    });
+
+    testWidgets('tooltip groups list only series bound to each X axis', (WidgetTester tester) async {
+      const ChartOption option = ChartOption(
+        xAxes: <CategoryAxisOption>[
+          CategoryAxisOption(data: <String>['底一', '底二', '底三']),
+          CategoryAxisOption(data: <String>['顶一', '顶二', '顶三', '顶四']),
+        ],
+        yAxes: <ValueAxisOption>[
+          ValueAxisOption(name: '左轴'),
+          ValueAxisOption(name: '右轴'),
+        ],
+        series: <SeriesOption>[
+          LineSeriesOption(name: '底线', data: <num>[10, 20, 30]),
+          LineSeriesOption(name: '顶线', data: <num>[1, 2, 3, 4], xAxisIndex: 1, yAxisIndex: 1),
+          BarSeriesOption(name: '顶柱', data: <num>[4, 3, 2, 1], xAxisIndex: 1, yAxisIndex: 1),
+          BarSeriesOption(name: '底柱', data: <num>[5, 6, 7], yAxisIndex: 1),
+        ],
+      );
+      await _pump(tester, option);
+      final ChartPainter painter = _painterOf(tester);
+      final Offset origin = tester.getTopLeft(_canvasFinder);
+      await tester.tapAt(origin + painter.layout.plotRect.center);
+      await tester.pump();
+
+      final int bottomIndex = painter.layout.xAxes[0].indexAtX(painter.layout.plotRect.center.dx)!;
+      final int topIndex = painter.layout.xAxes[1].indexAtX(painter.layout.plotRect.center.dx)!;
+      expect(painter.layout.xAxes[0].isVisible(bottomIndex), isTrue);
+      expect(painter.layout.xAxes[1].isVisible(topIndex), isTrue);
+
+      final ChartPainter after = _painterOf(tester);
+      expect(after.activeIndices.length, 2);
+      expect(after.activeIndices[0], bottomIndex);
+      expect(after.activeIndices[1], topIndex);
+
+      expect(find.byKey(const ValueKey<String>('fl_device_charts_tooltip')), findsOneWidget);
+      Finder inTooltip(String text) => find.descendant(
+            of: find.byKey(const ValueKey<String>('fl_device_charts_tooltip')),
+            matching: find.text(text),
+          );
+      expect(find.text(option.xAxes[0].data[bottomIndex]), findsOneWidget);
+      expect(find.text(option.xAxes[1].data[topIndex]), findsOneWidget);
+      expect(inTooltip('底线'), findsOneWidget);
+      expect(inTooltip('底柱'), findsOneWidget);
+      expect(inTooltip('顶线'), findsOneWidget);
+      expect(inTooltip('顶柱'), findsOneWidget);
+      // 每个系列名称只出现一次（不跨轴重复）。
+      expect(inTooltip('底线'), findsOneWidget);
+      expect(inTooltip('顶线'), findsOneWidget);
+    });
+
+    testWidgets('custom tooltip builder receives grouped data', (WidgetTester tester) async {
+      List<ChartTooltipGroup>? captured;
+      final ChartOption option = ChartOption(
+        xAxes: const <CategoryAxisOption>[
+          CategoryAxisOption(data: <String>['一', '二']),
+          CategoryAxisOption(data: <String>['A', 'B', 'C']),
+        ],
+        tooltip: TooltipOption(
+          builder: (BuildContext context, ChartTooltipData data) {
+            captured = data.groups;
+            return Text('groups:${data.groups.length}');
+          },
+        ),
+        series: const <SeriesOption>[
+          LineSeriesOption(name: '下', data: <num>[1, 2]),
+          LineSeriesOption(name: '上', data: <num>[3, 4, 5], xAxisIndex: 1),
+        ],
+      );
+      await _pump(tester, option);
+      final Offset origin = tester.getTopLeft(_canvasFinder);
+      final Rect plot = _painterOf(tester).layout.plotRect;
+      await tester.tapAt(origin + plot.center);
+      await tester.pumpAndSettle();
+
+      expect(find.text('groups:2'), findsOneWidget);
+      expect(captured, isNotNull);
+      expect(captured!.length, 2);
+      expect(captured!.every((ChartTooltipGroup group) => group.items.length == 1), isTrue);
+      expect(captured![0].items.single.name, '下');
+      expect(captured![1].items.single.name, '上');
+    });
+
+    testWidgets('tooltip.show false clears active indices and re-enabling does not restore them',
+        (WidgetTester tester) async {
+      ChartOption optionFor(bool show) => ChartOption(
+            xAxes: const <CategoryAxisOption>[
+              CategoryAxisOption(data: <String>['1月', '2月', '3月']),
+              CategoryAxisOption(data: <String>['A', 'B', 'C', 'D']),
+            ],
+            tooltip: TooltipOption(show: show),
+            series: const <SeriesOption>[
+              LineSeriesOption(name: 'S', data: <num>[1, 2, 3]),
+            ],
+          );
+      await _pump(tester, optionFor(true));
+      final Offset origin = tester.getTopLeft(_canvasFinder);
+      final ChartPainter initial = _painterOf(tester);
+      await tester.tapAt(origin + initial.layout.plotRect.center);
+      await tester.pump();
+      expect(_painterOf(tester).activeIndices.whereType<int>(), isNotEmpty);
+
+      await _pump(tester, optionFor(false));
+      expect(_painterOf(tester).activeIndices, isEmpty);
+      expect(find.byKey(const ValueKey<String>('fl_device_charts_tooltip')), findsNothing);
+
+      await _pump(tester, optionFor(true));
+      final List<int?> restored = _painterOf(tester).activeIndices;
+      expect(restored.length, 2);
+      expect(restored.every((int? value) => value == null), isTrue);
+      expect(find.byKey(const ValueKey<String>('fl_device_charts_tooltip')), findsNothing);
+    });
+
+    testWidgets('active indices migrate when xAxes length changes', (WidgetTester tester) async {
+      ChartOption optionFor(int axisCount) => ChartOption(
+            xAxes: <CategoryAxisOption>[
+              const CategoryAxisOption(data: <String>['1月', '2月', '3月', '4月']),
+              if (axisCount == 2) const CategoryAxisOption(data: <String>['A', 'B', 'C', 'D']),
+            ],
+            series: const <SeriesOption>[
+              LineSeriesOption(name: '底', data: <num>[1, 2, 3, 4]),
+            ],
+          );
+      await _pump(tester, optionFor(2));
+      final Offset origin = tester.getTopLeft(_canvasFinder);
+      final Rect plot = _painterOf(tester).layout.plotRect;
+      await tester.tapAt(origin + plot.center);
+      await tester.pump();
+      final List<int?> twoAxes = _painterOf(tester).activeIndices;
+      expect(twoAxes.length, 2);
+      expect(twoAxes[0], isNotNull);
+      expect(twoAxes[1], isNotNull);
+      final int keptIndex = twoAxes[0]!;
+
+      await _pump(tester, optionFor(1));
+      final List<int?> oneAxis = _painterOf(tester).activeIndices;
+      expect(oneAxis.length, 1);
+      expect(oneAxis[0], keptIndex);
+
+      await _pump(tester, optionFor(2));
+      final List<int?> backToTwo = _painterOf(tester).activeIndices;
+      expect(backToTwo.length, 2);
+      expect(backToTwo[0], keptIndex);
+      expect(backToTwo[1], isNull);
+    });
+
+    testWidgets('dataZoom keeps active indices and filters by visible window', (WidgetTester tester) async {
+      const List<String> months = <String>['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'];
+      const ChartOption option = ChartOption(
+        xAxes: <CategoryAxisOption>[CategoryAxisOption(data: months)],
+        dataZoom: DataZoomOption(start: 0, end: 7 / 12),
+        series: <SeriesOption>[
+          LineSeriesOption(name: 'A', data: <num>[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]),
+        ],
+      );
+      await _pump(tester, option);
+      final Offset origin = tester.getTopLeft(_canvasFinder);
+      Rect plot = _painterOf(tester).layout.plotRect;
+      await tester.tapAt(origin + Offset(_painterOf(tester).layout.xAxes[0].xOf(0), plot.center.dy));
+      await tester.pump();
+      expect(_painterOf(tester).activeIndices, <int?>[0]);
+      expect(find.byKey(const ValueKey<String>('fl_device_charts_tooltip')), findsOneWidget);
+
+      await tester.dragFrom(origin + plot.center, Offset(-plot.width * 3, 0));
+      await tester.pumpAndSettle();
+      expect(_painterOf(tester).layout.xAxes[0].firstIndex, greaterThan(0));
+      // 激活索引未清除，但窗口外不显示 Tooltip。
+      expect(_painterOf(tester).activeIndices, <int?>[0]);
+      expect(find.byKey(const ValueKey<String>('fl_device_charts_tooltip')), findsNothing);
+
+      plot = _painterOf(tester).layout.plotRect;
+      await tester.dragFrom(origin + plot.center, Offset(plot.width * 3, 0));
+      await tester.pumpAndSettle();
+      expect(_painterOf(tester).layout.xAxes[0].firstIndex, 0);
+      expect(_painterOf(tester).activeIndices, <int?>[0]);
+      expect(find.byKey(const ValueKey<String>('fl_device_charts_tooltip')), findsOneWidget);
+    });
+  });
+}

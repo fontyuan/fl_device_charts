@@ -16,6 +16,12 @@ const List<Color> kDefaultSeriesColors = <Color>[
 /// 图例图形类型。
 enum LegendIconShape { circle, square, triangle, diamond }
 
+/// X 轴位置。
+enum XAxisPosition { bottom, top }
+
+/// Y 轴位置。
+enum YAxisPosition { left, right }
+
 /// 自定义图例图形构建器：参数为图标最终颜色与边长。
 typedef ChartLegendIconBuilder = Widget Function(Color color, double size);
 
@@ -32,8 +38,8 @@ typedef ChartDataZoomSliderBuilder = Widget Function(
 ///
 /// ```dart
 /// ChartOption(
-///   xAxis: const CategoryAxisOption(data: ['1月', '2月', '3月']),
-///   yAxis: const ValueAxisOption(name: '销售额（万元）'),
+///   xAxes: const [CategoryAxisOption(data: ['1月', '2月', '3月'])],
+///   yAxes: const [ValueAxisOption(name: '销售额（万元）')],
 ///   series: [
 ///     LineSeriesOption(name: '本年', data: [120, 132, 101], smooth: true),
 ///     BarSeriesOption(name: '目标', data: [100, 110, 120]),
@@ -42,9 +48,9 @@ typedef ChartDataZoomSliderBuilder = Widget Function(
 /// ```
 class ChartOption {
   const ChartOption({
-    required this.xAxis,
+    required this.xAxes,
     required this.series,
-    this.yAxis = const ValueAxisOption(),
+    this.yAxes = const <ValueAxisOption>[ValueAxisOption()],
     this.legend = const LegendOption(),
     this.tooltip = const TooltipOption(),
     this.dataZoom,
@@ -53,13 +59,13 @@ class ChartOption {
     this.axisLabelStyle,
   });
 
-  /// 类目 X 轴配置。
-  final CategoryAxisOption xAxis;
+  /// 类目 X 轴配置列表，支持 1～2 条（底部 / 顶部各一）。
+  final List<CategoryAxisOption> xAxes;
 
-  /// 数值 Y 轴配置。
-  final ValueAxisOption yAxis;
+  /// 数值 Y 轴配置列表，支持 1～2 条（左侧 / 右侧各一）。
+  final List<ValueAxisOption> yAxes;
 
-  /// 系列列表，按顺序绘制（后绘制的覆盖先绘制的）。
+  /// 系列列表；默认按声明顺序绘制（高 [SeriesOption.zIndex] 优先）。
   final List<SeriesOption> series;
 
   /// 图例配置。
@@ -176,10 +182,21 @@ class ChartDataZoomSliderData {
 
 /// 类目 X 轴配置。
 class CategoryAxisOption {
-  const CategoryAxisOption({required this.data});
+  const CategoryAxisOption({required this.data, this.position});
 
   /// 类目文本列表，同时决定 X 轴的数据点数量。
   final List<String> data;
+
+  /// 轴位置；为 null 时按索引解析：索引 0 为底部，索引 1 取另一侧。
+  final XAxisPosition? position;
+}
+
+/// 横向网格线（分割线）配置，仅作用于数值 Y 轴。
+class SplitLineOption {
+  const SplitLineOption({this.show = true});
+
+  /// 是否绘制该 Y 轴刻度对应的横向网格线。
+  final bool show;
 }
 
 /// 数值 Y 轴配置。
@@ -190,9 +207,11 @@ class ValueAxisOption {
     this.max,
     this.splitNumber = 5,
     this.formatter,
+    this.position,
+    this.splitLine = const SplitLineOption(),
   });
 
-  /// Y 轴名称，绘制在绘图区左上方。
+  /// Y 轴名称，绘制在绘图区上方（左轴左对齐、右轴右对齐）。
   final String? name;
 
   /// 指定轴下界；为 null 时按数据自动计算“漂亮刻度”。
@@ -206,6 +225,12 @@ class ValueAxisOption {
 
   /// 刻度与 Tooltip 数值格式化函数，默认 [formatAxisNumber]。
   final String Function(num value)? formatter;
+
+  /// 轴位置；为 null 时按索引解析：索引 0 为左侧，索引 1 取另一侧。
+  final YAxisPosition? position;
+
+  /// 横向网格线配置；每条数值 Y 轴独立绘制自己的刻度网格线。
+  final SplitLineOption splitLine;
 }
 
 /// 图例配置：显示在图表上方，点击可切换对应系列显隐。
@@ -245,16 +270,34 @@ class TooltipOption {
 }
 
 /// Tooltip 命中数据：由组件在点击/拖动命中后生成，供 [ChartTooltipBuilder] 自行绘制。
+///
+/// 双 X 轴时按 [xAxisIndex] 升序分组；单轴时通常只有一个分组。
 class ChartTooltipData {
-  const ChartTooltipData({required this.index, required this.category, required this.items});
+  const ChartTooltipData({required this.groups});
 
-  /// 命中的类目索引。
+  /// 按 [ChartTooltipGroup.xAxisIndex] 升序；只包含至少有一条可见数据项的 X 轴。
+  final List<ChartTooltipGroup> groups;
+}
+
+/// 某条 X 轴在一次命中中的 Tooltip 分组。
+class ChartTooltipGroup {
+  const ChartTooltipGroup({
+    required this.xAxisIndex,
+    required this.index,
+    required this.category,
+    required this.items,
+  });
+
+  /// 所属 X 轴在 [ChartOption.xAxes] 中的索引。
+  final int xAxisIndex;
+
+  /// 该 X 轴上命中的类目索引。
   final int index;
 
-  /// 命中的类目文本（X 轴标签）。
+  /// 命中的类目文本（该 X 轴的标签）。
   final String category;
 
-  /// 该索引下各可见系列的数据项（跳过 null 与已隐藏系列）。
+  /// 绑定到该 X 轴的可见系列数据项（按声明顺序，跳过 null 与已隐藏系列）。
   final List<ChartTooltipItem> items;
 }
 
@@ -296,6 +339,8 @@ sealed class SeriesOption {
     this.color,
     this.legendIconShape,
     this.legendIconBuilder,
+    this.xAxisIndex = 0,
+    this.yAxisIndex = 0,
   });
 
   /// 系列名称，用于图例与 Tooltip。
@@ -313,6 +358,12 @@ sealed class SeriesOption {
 
   /// 单独覆盖该系列在图例中的自定义图形。
   final ChartLegendIconBuilder? legendIconBuilder;
+
+  /// 绑定的 X 轴索引（[ChartOption.xAxes] 中的位置），默认 0。
+  final int xAxisIndex;
+
+  /// 绑定的 Y 轴索引（[ChartOption.yAxes] 中的位置），默认 0。
+  final int yAxisIndex;
 }
 
 /// 折线系列配置。
@@ -323,6 +374,8 @@ final class LineSeriesOption extends SeriesOption {
     super.color,
     super.legendIconShape,
     super.legendIconBuilder,
+    super.xAxisIndex,
+    super.yAxisIndex,
     this.lineWidth = 2,
     this.smooth = false,
     this.showSymbol = true,
@@ -354,6 +407,8 @@ final class BarSeriesOption extends SeriesOption {
     super.color,
     super.legendIconShape,
     super.legendIconBuilder,
+    super.xAxisIndex,
+    super.yAxisIndex,
     this.barWidth,
     this.barRadius = 4,
   });

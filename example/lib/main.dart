@@ -12,10 +12,13 @@ Widget _barLegendIcon(Color color, double size) {
   return Icon(Icons.bar_chart_rounded, size: size + 2, color: color);
 }
 
+String _percentFormatter(num value) => '${value.toStringAsFixed(0)}%';
+
 /// 柱状图示例的自定义 Tooltip 内容。
 Widget _buildBarTooltip(BuildContext context, ChartTooltipData data) {
   final ColorScheme colorScheme = Theme.of(context).colorScheme;
-  final ChartTooltipItem? item = data.items.isEmpty ? null : data.items.first;
+  final ChartTooltipGroup? group = data.groups.isEmpty ? null : data.groups.first;
+  final ChartTooltipItem? item = group == null || group.items.isEmpty ? null : group.items.first;
   return DecoratedBox(
     decoration: BoxDecoration(
       color: colorScheme.inverseSurface,
@@ -28,7 +31,7 @@ Widget _buildBarTooltip(BuildContext context, ChartTooltipData data) {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           Text(
-            '${data.category} 同比增速',
+            '${group?.category ?? ''} 同比增速',
             style: TextStyle(
               fontSize: 11,
               color: colorScheme.onInverseSurface.withValues(alpha: 0.8),
@@ -129,8 +132,8 @@ class _DemoPageState extends State<DemoPage> {
   }
 
   ChartOption get _comboOption => ChartOption(
-        xAxis: const CategoryAxisOption(data: _months),
-        yAxis: const ValueAxisOption(name: '销售额（万元）'),
+        xAxes: const <CategoryAxisOption>[CategoryAxisOption(data: _months)],
+        yAxes: const <ValueAxisOption>[ValueAxisOption(name: '销售额（万元）')],
         // 窗口显示 7 个类目，可左右拖动平移；窗口外的数据不会被绘制。
         // 滑块样式可配置（轨道/选中窗口颜色、高度、圆角、边框等），也可用 sliderBuilder 完全自定义。
         dataZoom: const DataZoomOption(
@@ -163,14 +166,56 @@ class _DemoPageState extends State<DemoPage> {
       );
 
   static const ChartOption _barOption = ChartOption(
-        xAxis: CategoryAxisOption(data: <String>['1月', '2月', '3月', '4月', '5月', '6月', '7月']),
-        yAxis: ValueAxisOption(name: '同比增速（%）'),
+        xAxes: <CategoryAxisOption>[
+          CategoryAxisOption(data: <String>['1月', '2月', '3月', '4月', '5月', '6月', '7月']),
+        ],
+        yAxes: <ValueAxisOption>[ValueAxisOption(name: '同比增速（%）')],
         legend: LegendOption(iconSize: 12, iconBuilder: _barLegendIcon),
         tooltip: TooltipOption(builder: _buildBarTooltip),
         series: <SeriesOption>[
           BarSeriesOption(name: '同比增速', data: <num>[45, 62, -18, 38, 54, -8, 70]),
         ],
       );
+
+  static const ChartOption _dualAxisOption = ChartOption(
+    xAxes: <CategoryAxisOption>[
+      CategoryAxisOption(
+        data: <String>['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8月'],
+      ),
+      CategoryAxisOption(
+        data: <String>['2025 Q1', '2025 Q2', '2025 Q3', '2025 Q4'],
+        position: XAxisPosition.top,
+      ),
+    ],
+    yAxes: <ValueAxisOption>[
+      ValueAxisOption(name: '销售额（万元）'),
+      ValueAxisOption(
+        name: '利润率（%）',
+        formatter: _percentFormatter,
+        splitLine: SplitLineOption(show: false),
+      ),
+    ],
+    series: <SeriesOption>[
+      BarSeriesOption(
+        name: '季度销售额（顶部轴）',
+        data: <num>[360, 410, 450, 520],
+        xAxisIndex: 1,
+        color: Color(0x335470C6),
+        barRadius: 2,
+      ),
+      LineSeriesOption(
+        name: '月度销售额（左轴）',
+        data: <num>[128, 142, 135, 168, 150, 160, 140, 165],
+        smooth: true,
+      ),
+      LineSeriesOption(
+        name: '利润率（右轴）',
+        data: <num>[12.5, 14.0, 13.2, 15.1, 14.8, 16.0, 15.5, 14.2],
+        yAxisIndex: 1,
+        symbolSize: 5,
+      ),
+    ],
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -203,6 +248,12 @@ class _DemoPageState extends State<DemoPage> {
             title: '正负柱状图',
             subtitle: '自定义图例图形（柱状图标）、自定义 Tooltip 内容；柱状图自动包含 0 基线',
             child: ChartView(option: _barOption, height: 280),
+          ),
+          const SizedBox(height: 16),
+          const _ChartCard(
+            title: '双 Y 轴 + 双 X 轴',
+            subtitle: '左轴看销售额、右轴看利润率；底部为月份类目轴、顶部为季度类目轴（各自独立带宽）。Tooltip 按 X 轴分组显示',
+            child: ChartView(option: _dualAxisOption, height: 340),
           ),
         ],
       ),
