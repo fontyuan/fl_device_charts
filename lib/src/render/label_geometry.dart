@@ -51,6 +51,17 @@ class LabelOverlapItem {
 class LabelGeometry {
   const LabelGeometry._();
 
+  /// 计算第 [seriesIndex] 个系列的显隐因子（0..1）；缺失、越界或为空时按 1。
+  static double visibilityFactor({
+    required List<double>? visibility,
+    required int seriesIndex,
+  }) {
+    if (visibility == null || seriesIndex < 0 || seriesIndex >= visibility.length) {
+      return 1;
+    }
+    return visibility[seriesIndex].clamp(0.0, 1.0).toDouble();
+  }
+
   /// 数据动画插值，与 ChartPainter 旧 `_animatedValue` 同一公式（ChartPainter 也调用它）。
   ///
   /// 目标值非有限或缺失返回 null；`progress >= 1` 或 `fromData` 不含该系列时取目标值；

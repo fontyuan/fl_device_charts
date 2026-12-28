@@ -5,7 +5,7 @@ import 'package:fl_device_charts/src/model/chart_option.dart';
 import 'package:fl_device_charts/src/model/chart_validation.dart';
 import 'package:fl_device_charts/src/render/chart_layout.dart';
 import 'package:fl_device_charts/src/render/chart_painter.dart';
-import 'package:fl_device_charts/src/render/label_geometry.dart';
+import 'package:fl_device_charts/src/render/label_assembly.dart';
 import 'package:fl_device_charts/src/render/legend_icon.dart';
 import 'package:fl_device_charts/src/render/series_order.dart';
 import 'package:fl_device_charts/src/widget/label_layer.dart';
@@ -529,118 +529,39 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
   }
 
   Widget _buildWidgetLabelLayer(BuildContext context, ChartOption option, ChartLayout layout) {
-    final Map<int, int> barCounts = <int, int>{};
-    for (final SeriesOption series in option.series) {
-      if (series is BarSeriesOption) {
-        barCounts[series.xAxisIndex] = (barCounts[series.xAxisIndex] ?? 0) + 1;
-      }
-    }
-    final Map<int, int> nextSlots = <int, int>{};
-    final List<int> barSlots = List<int>.filled(option.series.length, 0);
-    for (int i = 0; i < option.series.length; i++) {
-      final SeriesOption series = option.series[i];
-      if (series is BarSeriesOption) {
-        final int slot = nextSlots[series.xAxisIndex] ?? 0;
-        barSlots[i] = slot;
-        nextSlots[series.xAxisIndex] = slot + 1;
-      }
-    }
-
+    final BarSlotLayout barLayout = computeBarSlotLayout(option);
     final List<WidgetLabelPlacement> placements = <WidgetLabelPlacement>[];
     final List<Widget> children = <Widget>[];
-    final double progress = _dataProgress.value;
-    for (final int seriesIndex in seriesDrawOrder(option)) {
-      final SeriesOption series = option.series[seriesIndex];
-      final LabelOption label = series.label;
-      final ChartLabelBuilder? builder = label.builder;
-      if (!label.show || builder == null) {
-        continue;
-      }
-      final double factor =
-          (seriesIndex < _visibility.length ? _visibility[seriesIndex] : 1.0).clamp(0.0, 1.0).toDouble();
-      if (factor <= labelVisibilityEpsilon) {
-        continue;
-      }
-      final XAxisLayout xAxis = layout.xAxes[series.xAxisIndex];
-      final YAxisLayout yAxis = layout.yAxes[series.yAxisIndex];
-      final List<int> indices = LabelGeometry.visibleLabelIndices(
-        series: series,
-        axis: xAxis,
-        visibilityFactor: factor,
+    final List<LabelItemPlan> items = buildVisibleLabelItems(
+      option: option,
+      layout: layout,
+      fromData: _fromData,
+      progress: _dataProgress.value,
+      visibility: _visibility,
+      barLayout: barLayout,
+      forWidgetLabels: true,
+    );
+    for (final LabelItemPlan item in items) {
+      final ChartLabelBuilder builder = item.data.series.label.builder!;
+      placements.add(
+        WidgetLabelPlacement(
+          key: item.key,
+          anchor: item.anchor,
+          resolvedPosition: item.resolvedPosition,
+          factor: item.factor,
+        ),
       );
-      for (final int dataIndex in indices) {
-        final double? animated = LabelGeometry.animatedValue(
-          fromData: _fromData,
-          series: series,
-          seriesIndex: seriesIndex,
-          dataIndex: dataIndex,
-          progress: progress,
-        );
-        if (animated == null) {
-          continue;
-        }
-        final num rawValue = series.data[dataIndex]!;
-        final bool isBar = series is BarSeriesOption;
-        final Rect anchor;
-        if (series is BarSeriesOption) {
-          anchor = LabelGeometry.barRect(
-            series: series,
-            dataIndex: dataIndex,
-            animatedValue: animated,
-            visibilityFactor: factor,
-            xAxis: xAxis,
-            yAxis: yAxis,
-            slot: barSlots[seriesIndex],
-            slotCount: barCounts[series.xAxisIndex] ?? 1,
-            plotRect: layout.plotRect,
-          );
-        } else if (series is LineSeriesOption) {
-          anchor = LabelGeometry.lineAnchorRect(
-            series: series,
-            dataIndex: dataIndex,
-            animatedValue: animated,
-            xAxis: xAxis,
-            yAxis: yAxis,
-          );
-        } else {
-          continue;
-        }
-        final LabelPosition resolved = LabelGeometry.resolvePosition(
-          position: label.position,
-          isBar: isBar,
-          rawValue: rawValue,
-        );
-        final LabelKey key = LabelKey(seriesIndex, dataIndex);
-        placements.add(
-          WidgetLabelPlacement(
-            key: key,
-            anchor: anchor,
-            resolvedPosition: resolved,
-            factor: factor,
-          ),
-        );
-        final ChartLabelData data = ChartLabelData(
-          seriesIndex: seriesIndex,
-          dataIndex: dataIndex,
-          series: series,
-          seriesName: series.name,
-          value: rawValue,
-          defaultText: rawValue.toString(),
-          category: option.xAxes[series.xAxisIndex].data[dataIndex],
-          xAxisIndex: series.xAxisIndex,
-          yAxisIndex: series.yAxisIndex,
-          color: option.colorOf(seriesIndex),
-        );
-        children.add(
-          Opacity(
-            opacity: factor,
-            child: KeyedSubtree(
-              key: ValueKey<String>('fl_device_charts_widget_label_${seriesIndex}_$dataIndex'),
-              child: builder(context, data),
+      children.add(
+        Opacity(
+          opacity: item.factor,
+          child: KeyedSubtree(
+            key: ValueKey<String>(
+              'fl_device_charts_widget_label_${item.data.seriesIndex}_${item.data.dataIndex}',
             ),
+            child: builder(context, item.data),
           ),
-        );
-      }
+        ),
+      );
     }
     return WidgetLabelLayer(plotRect: layout.plotRect, placements: placements, children: children);
   }
