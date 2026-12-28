@@ -367,6 +367,44 @@ void main() {
     expect(find.byKey(const ValueKey<String>('fl_device_charts_tooltip')), findsNothing);
     expect(_painterOf(tester).activeIndices, isEmpty);
   });
+
+  testWidgets('non-finite dataZoom values fall back to the full window in ChartView', (WidgetTester tester) async {
+    const List<String> months = <String>['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'];
+    ChartOption optionFor(double start, double end) {
+      return ChartOption(
+        xAxes: const <CategoryAxisOption>[CategoryAxisOption(data: months)],
+        dataZoom: DataZoomOption(start: start, end: end),
+        series: const <SeriesOption>[
+          LineSeriesOption(name: 'A', data: <num>[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]),
+        ],
+      );
+    }
+
+    final List<List<double>> fallbackWindows = <List<double>>[
+      <double>[0.5, double.infinity],
+      <double>[double.negativeInfinity, 0.8],
+      <double>[double.nan, 0.8],
+      <double>[0.2, double.nan],
+      <double>[-0.5, 1.5],
+      <double>[0.8, 0.2],
+      <double>[0.5, 0.5],
+    ];
+    for (final List<double> window in fallbackWindows) {
+      await _pumpChart(tester, optionFor(window[0], window[1]));
+      final XAxisLayout axis = _xAxisOf(tester);
+      expect(axis.firstIndex, 0, reason: 'zoom $window');
+      expect(axis.lastIndex, 11, reason: 'zoom $window');
+      expect(axis.visibleCount, 12, reason: 'zoom $window');
+      expect(axis.bandStep, closeTo(axis.plotRect.width / 12, 1e-9), reason: 'zoom $window');
+    }
+
+    // 有限合法窗口仍正常生效，不受回退逻辑影响。
+    await _pumpChart(tester, optionFor(0.5, 1));
+    final XAxisLayout half = _xAxisOf(tester);
+    expect(half.firstIndex, 6);
+    expect(half.lastIndex, 11);
+    expect(half.visibleCount, 6);
+  });
 }
 
 ChartOption _animateOptionForTest() => _animatedOption(<num?>[10, 20, 30]);

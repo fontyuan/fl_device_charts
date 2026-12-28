@@ -8,6 +8,7 @@ import 'package:fl_device_charts/src/render/chart_painter.dart';
 import 'package:fl_device_charts/src/render/label_assembly.dart';
 import 'package:fl_device_charts/src/render/legend_icon.dart';
 import 'package:fl_device_charts/src/render/series_order.dart';
+import 'package:fl_device_charts/src/render/zoom_window.dart';
 import 'package:fl_device_charts/src/widget/label_layer.dart';
 import 'package:flutter/material.dart';
 
@@ -188,14 +189,9 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
       _zoomEnd = 1;
       return;
     }
-    double start = zoom.start.clamp(0.0, 1.0).toDouble();
-    double end = zoom.end.clamp(0.0, 1.0).toDouble();
-    if (end <= start) {
-      start = 0;
-      end = 1;
-    }
-    _zoomStart = start;
-    _zoomEnd = end;
+    final ({double start, double end}) normalized = normalizeZoomWindow(zoom.start, zoom.end);
+    _zoomStart = normalized.start;
+    _zoomEnd = normalized.end;
   }
 
   List<List<num?>> _buildFromData(ChartOption next, ChartOption? previous) {

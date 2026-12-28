@@ -516,5 +516,6 @@ void main() {
       expect(_painterOf(tester).activeIndices, <int?>[0]);
       expect(find.byKey(const ValueKey<String>('fl_device_charts_tooltip')), findsOneWidget);
     });
+
   });
 }

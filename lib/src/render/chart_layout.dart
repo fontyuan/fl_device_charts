@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:fl_device_charts/src/core/nice_ticks.dart';
 import 'package:fl_device_charts/src/model/chart_option.dart';
 import 'package:fl_device_charts/src/model/chart_validation.dart';
+import 'package:fl_device_charts/src/render/zoom_window.dart';
 import 'package:flutter/material.dart';
 
 /// Y 轴标签与绘图区之间的水平间距。
@@ -249,19 +250,9 @@ ChartLayout computeChartLayout({
   final List<YAxisPosition> yPositions = resolveYAxisPositions(option.yAxes);
 
   // 1. 归一化缩放窗口：先判非有限，再 clamp，再判反向/相等。
-  double zs;
-  double ze;
-  if (!zoomStart.isFinite || !zoomEnd.isFinite) {
-    zs = 0;
-    ze = 1;
-  } else {
-    zs = zoomStart.clamp(0.0, 1.0).toDouble();
-    ze = zoomEnd.clamp(0.0, 1.0).toDouble();
-    if (ze <= zs) {
-      zs = 0;
-      ze = 1;
-    }
-  }
+  final ({double start, double end}) zoom = normalizeZoomWindow(zoomStart, zoomEnd);
+  final double zs = zoom.start;
+  final double ze = zoom.end;
 
   // 2. 各 Y 轴独立收集绑定系列的有限数值并计算刻度。
   final List<ValueAxisTicks> yTicks = <ValueAxisTicks>[];
