@@ -2,9 +2,14 @@ import 'dart:math' as math;
 
 import 'package:fl_device_charts/src/core/nice_ticks.dart';
 import 'package:fl_device_charts/src/model/chart_option.dart';
+import 'package:fl_device_charts/src/model/chart_validation.dart';
 import 'package:fl_device_charts/src/render/chart_layout.dart';
 import 'package:fl_device_charts/src/render/chart_painter.dart';
+import 'package:fl_device_charts/src/render/label_assembly.dart';
 import 'package:fl_device_charts/src/render/legend_icon.dart';
+import 'package:fl_device_charts/src/render/series_order.dart';
+import 'package:fl_device_charts/src/render/zoom_window.dart';
+import 'package:fl_device_charts/src/widget/label_layer.dart';
 import 'package:flutter/material.dart';
 
 /// 声明式图表组件，首期支持折线图、柱状图及二者组合。
@@ -58,7 +63,7 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
   late final Listenable _repaint;
 
   Set<int> _hiddenSeries = <int>{};
-  int? _activeIndex;
+  List<int?> _activeIndices = <int?>[];
 
   /// 数据过渡起点（与当前 option.series 对齐）。
   List<List<num?>> _fromData = const <List<num?>>[];
@@ -88,6 +93,7 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
     _visibilityTo = List<double>.of(_visibility);
     _fromData = _buildFromData(widget.option, null);
     _syncZoomFromOption(widget.option);
+    _activeIndices = List<int?>.filled(widget.option.xAxes.length, null);
     _runDataAnimation();
   }
 
@@ -102,6 +108,26 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
     }
 
     final ChartOption option = widget.option;
+    // 先按新 xAxes 长度迁移激活索引：保留共同索引、新轴补 null、移除轴丢弃；
+    // 再在 tooltip 关闭时全部清空，否则剔除越界项。
+    final List<int?> nextActive = List<int?>.filled(option.xAxes.length, null);
+    for (int i = 0; i < option.xAxes.length && i < _activeIndices.length; i++) {
+      nextActive[i] = _activeIndices[i];
+    }
+    if (!option.tooltip.show) {
+      for (int i = 0; i < nextActive.length; i++) {
+        nextActive[i] = null;
+      }
+    } else {
+      for (int i = 0; i < nextActive.length; i++) {
+        final int? index = nextActive[i];
+        if (index != null && index >= option.xAxes[i].data.length) {
+          nextActive[i] = null;
+        }
+      }
+    }
+    _activeIndices = nextActive;
+
     final int seriesCount = option.series.length;
     final Set<int> nextHidden = _hiddenSeries.where((int i) => i < seriesCount).toSet();
     if (nextHidden.length != _hiddenSeries.length) {
@@ -129,10 +155,6 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
       _syncZoomFromOption(option);
     }
 
-    final int? active = _activeIndex;
-    if (active != null && (active >= option.xAxis.data.length || !option.tooltip.show)) {
-      _activeIndex = null;
-    }
   }
 
   @override
@@ -167,14 +189,9 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
       _zoomEnd = 1;
       return;
     }
-    double start = zoom.start.clamp(0.0, 1.0).toDouble();
-    double end = zoom.end.clamp(0.0, 1.0).toDouble();
-    if (end <= start) {
-      start = 0;
-      end = 1;
-    }
-    _zoomStart = start;
-    _zoomEnd = end;
+    final ({double start, double end}) normalized = normalizeZoomWindow(zoom.start, zoom.end);
+    _zoomStart = normalized.start;
+    _zoomEnd = normalized.end;
   }
 
   List<List<num?>> _buildFromData(ChartOption next, ChartOption? previous) {
@@ -219,7 +236,10 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
 
   bool get _isEmpty {
     final ChartOption option = widget.option;
-    if (option.xAxis.data.isEmpty || option.series.isEmpty) {
+    if (option.series.isEmpty) {
+      return true;
+    }
+    if (option.xAxes.every((CategoryAxisOption axis) => axis.data.isEmpty)) {
       return true;
     }
     return option.series.every(
@@ -263,12 +283,23 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
     if (localPosition.dx < plot.left || localPosition.dx > plot.right) {
       return;
     }
-    final int? index = layout.indexAtX(localPosition.dx);
-    if (index == null || index == _activeIndex) {
+    final List<int?> next = <int?>[
+      for (final XAxisLayout axis in layout.xAxes) axis.indexAtX(localPosition.dx),
+    ];
+    bool changed = next.length != _activeIndices.length;
+    if (!changed) {
+      for (int i = 0; i < next.length; i++) {
+        if (next[i] != _activeIndices[i]) {
+          changed = true;
+          break;
+        }
+      }
+    }
+    if (!changed) {
       return;
     }
     setState(() {
-      _activeIndex = index;
+      _activeIndices = next;
     });
   }
 
@@ -315,6 +346,7 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     final ChartOption option = widget.option;
+    validateChartOption(option);
     final ThemeData theme = Theme.of(context);
     final ColorScheme colorScheme = theme.colorScheme;
     final TextStyle baseLabel = theme.textTheme.labelSmall ?? const TextStyle(fontSize: 11, height: 1.2);
@@ -333,6 +365,9 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
 
     final DataZoomOption? zoom = option.dataZoom;
     final bool showLegend = option.legend.show;
+    final bool hasWidgetLabels = option.series.any(
+      (SeriesOption series) => series.label.show && series.label.builder != null,
+    );
     return SizedBox(
       width: widget.width ?? double.infinity,
       height: widget.height,
@@ -356,9 +391,11 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
                   zoomStart: _zoomStart,
                   zoomEnd: _zoomEnd,
                 );
-                final int? rawActive = option.tooltip.show ? _activeIndex : null;
-                final int? activeIndex =
-                    rawActive != null && layout.isVisible(rawActive) ? rawActive : null;
+                final List<int?> activeIndices =
+                    option.tooltip.show ? _activeIndices : const <int?>[];
+                final ChartTooltipData? tooltipData = option.tooltip.show && layout.isDrawable
+                    ? _buildTooltipData(option, layout)
+                    : null;
                 final double span = _zoomEnd - _zoomStart;
                 final bool canPan = zoom != null && span < 1 - 1e-6;
                 return Stack(
@@ -383,12 +420,13 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
                               option: option,
                               layout: layout,
                               labelStyle: labelStyle,
+                              dataLabelBaseStyle: baseLabel,
                               gridColor: option.gridColor ?? colorScheme.outlineVariant,
                               crosshairColor: colorScheme.outline,
                               surfaceColor: colorScheme.surface,
                               textScaler: textScaler,
                               textDirection: textDirection,
-                              activeIndex: activeIndex,
+                              activeIndices: activeIndices,
                               hiddenSeries: _hiddenSeries,
                               animation: _dataProgress,
                               fromData: _fromData,
@@ -400,14 +438,27 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
                         ),
                       ),
                     ),
-                    if (activeIndex != null)
+                    if (layout.isDrawable && hasWidgetLabels)
+                      Positioned.fromRect(
+                        rect: layout.plotRect,
+                        child: IgnorePointer(
+                          child: ClipRect(
+                            child: ListenableBuilder(
+                              listenable: _repaint,
+                              builder: (BuildContext context, Widget? child) =>
+                                  _buildWidgetLabelLayer(context, option, layout),
+                            ),
+                          ),
+                        ),
+                      ),
+                    if (tooltipData != null)
                       Positioned.fill(
                         child: IgnorePointer(
                           child: _buildTooltipOverlay(
                             context: context,
                             option: option,
                             layout: layout,
-                            activeIndex: activeIndex,
+                            data: tooltipData,
                             labelStyle: labelStyle,
                           ),
                         ),
@@ -473,68 +524,131 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
     );
   }
 
-  ChartTooltipData? _buildTooltipData(ChartOption option, int activeIndex) {
-    if (activeIndex < 0 || activeIndex >= option.xAxis.data.length) {
-      return null;
-    }
-    final String Function(num value) formatter = option.yAxis.formatter ?? formatAxisNumber;
-    final List<ChartTooltipItem> items = <ChartTooltipItem>[];
-    for (int i = 0; i < option.series.length; i++) {
-      if (_hiddenSeries.contains(i)) {
-        continue;
-      }
-      final SeriesOption series = option.series[i];
-      if (activeIndex >= series.data.length) {
-        continue;
-      }
-      final num? raw = series.data[activeIndex];
-      if (raw == null || !raw.isFinite) {
-        continue;
-      }
-      items.add(
-        ChartTooltipItem(
-          seriesIndex: i,
-          series: series,
-          name: series.name,
-          value: raw,
-          color: option.colorOf(i),
-          formattedValue: formatter(raw),
+  Widget _buildWidgetLabelLayer(BuildContext context, ChartOption option, ChartLayout layout) {
+    final BarSlotLayout barLayout = computeBarSlotLayout(option);
+    final List<WidgetLabelPlacement> placements = <WidgetLabelPlacement>[];
+    final List<Widget> children = <Widget>[];
+    final List<LabelItemPlan> items = buildVisibleLabelItems(
+      option: option,
+      layout: layout,
+      fromData: _fromData,
+      progress: _dataProgress.value,
+      visibility: _visibility,
+      barLayout: barLayout,
+      forWidgetLabels: true,
+    );
+    for (final LabelItemPlan item in items) {
+      final ChartLabelBuilder builder = item.data.series.label.builder!;
+      placements.add(
+        WidgetLabelPlacement(
+          key: item.key,
+          anchor: item.anchor,
+          resolvedPosition: item.resolvedPosition,
+          factor: item.factor,
+        ),
+      );
+      children.add(
+        Opacity(
+          opacity: item.factor,
+          child: KeyedSubtree(
+            key: ValueKey<String>(
+              'fl_device_charts_widget_label_${item.data.seriesIndex}_${item.data.dataIndex}',
+            ),
+            child: builder(context, item.data),
+          ),
         ),
       );
     }
-    if (items.isEmpty) {
+    return WidgetLabelLayer(plotRect: layout.plotRect, placements: placements, children: children);
+  }
+
+  ChartTooltipData? _buildTooltipData(ChartOption option, ChartLayout layout) {
+    final List<ChartTooltipGroup> groups = <ChartTooltipGroup>[];
+    for (int axisIndex = 0; axisIndex < layout.xAxes.length; axisIndex++) {
+      final int? index = axisIndex < _activeIndices.length ? _activeIndices[axisIndex] : null;
+      if (index == null) {
+        continue;
+      }
+      final XAxisLayout xAxis = layout.xAxes[axisIndex];
+      if (!xAxis.isVisible(index)) {
+        continue;
+      }
+      final List<ChartTooltipItem> items = <ChartTooltipItem>[];
+      for (int i = 0; i < option.series.length; i++) {
+        if (_hiddenSeries.contains(i)) {
+          continue;
+        }
+        final SeriesOption series = option.series[i];
+        // 每个分组只包含绑定到该 X 轴的系列，不串轴、不重复。
+        if (series.xAxisIndex != axisIndex) {
+          continue;
+        }
+        if (index >= series.data.length) {
+          continue;
+        }
+        final num? raw = series.data[index];
+        if (raw == null || !raw.isFinite) {
+          continue;
+        }
+        final String Function(num value) formatter =
+            option.yAxes[series.yAxisIndex].formatter ?? formatAxisNumber;
+        items.add(
+          ChartTooltipItem(
+            seriesIndex: i,
+            series: series,
+            name: series.name,
+            value: raw,
+            color: option.colorOf(i),
+            formattedValue: formatter(raw),
+          ),
+        );
+      }
+      if (items.isEmpty) {
+        continue;
+      }
+      groups.add(
+        ChartTooltipGroup(
+          xAxisIndex: axisIndex,
+          index: index,
+          category: option.xAxes[axisIndex].data[index],
+          items: items,
+        ),
+      );
+    }
+    if (groups.isEmpty) {
       return null;
     }
-    return ChartTooltipData(
-      index: activeIndex,
-      category: option.xAxis.data[activeIndex],
-      items: items,
-    );
+    return ChartTooltipData(groups: groups);
   }
 
   Widget _buildTooltipOverlay({
     required BuildContext context,
     required ChartOption option,
     required ChartLayout layout,
-    required int activeIndex,
+    required ChartTooltipData data,
     required TextStyle labelStyle,
   }) {
-    final ChartTooltipData? data = _buildTooltipData(option, activeIndex);
-    if (data == null) {
-      return const SizedBox.shrink();
-    }
+    final ChartTooltipGroup first = data.groups.first;
     final Widget child = option.tooltip.builder?.call(context, data) ??
         _TooltipCard(
-          title: data.category,
-          rows: <_TooltipRow>[
-            for (final ChartTooltipItem item in data.items)
-              _TooltipRow(color: item.color, name: item.name, value: item.formattedValue),
+          groups: <_TooltipGroup>[
+            for (final ChartTooltipGroup group in data.groups)
+              _TooltipGroup(
+                title: group.category,
+                rows: <_TooltipRow>[
+                  for (final ChartTooltipItem item in group.items)
+                    _TooltipRow(color: item.color, name: item.name, value: item.formattedValue),
+                ],
+              ),
           ],
           labelStyle: labelStyle,
         );
     return CustomSingleChildLayout(
       delegate: _TooltipLayoutDelegate(
-        anchor: Offset(layout.xOfIndex(activeIndex), layout.plotRect.center.dy),
+        anchor: Offset(
+          layout.xAxes[first.xAxisIndex].xOf(first.index),
+          layout.plotRect.center.dy,
+        ),
       ),
       child: KeyedSubtree(
         key: const ValueKey<String>('fl_device_charts_tooltip'),
@@ -692,15 +806,20 @@ class _TooltipRow {
   final String value;
 }
 
-class _TooltipCard extends StatelessWidget {
-  const _TooltipCard({
-    required this.title,
-    required this.rows,
-    required this.labelStyle,
-  });
+class _TooltipGroup {
+  const _TooltipGroup({required this.title, required this.rows});
 
   final String title;
   final List<_TooltipRow> rows;
+}
+
+class _TooltipCard extends StatelessWidget {
+  const _TooltipCard({
+    required this.groups,
+    required this.labelStyle,
+  });
+
+  final List<_TooltipGroup> groups;
   final TextStyle labelStyle;
 
   @override
@@ -721,41 +840,44 @@ class _TooltipCard extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Text(
-              title,
-              style: labelStyle.copyWith(color: colorScheme.onSurface, fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 4),
-            for (final _TooltipRow row in rows)
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Container(
-                      width: 8,
-                      height: 8,
-                      decoration: BoxDecoration(color: row.color, shape: BoxShape.circle),
-                    ),
-                    const SizedBox(width: 6),
-                    Flexible(
-                      child: Text(
-                        row.name,
-                        overflow: TextOverflow.ellipsis,
-                        style: labelStyle.copyWith(color: colorScheme.onSurfaceVariant),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Text(
-                      row.value,
-                      style: labelStyle.copyWith(
-                        color: colorScheme.onSurface,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
+            for (int g = 0; g < groups.length; g++) ...<Widget>[
+              if (g > 0) const SizedBox(height: 8),
+              Text(
+                groups[g].title,
+                style: labelStyle.copyWith(color: colorScheme.onSurface, fontWeight: FontWeight.w600),
               ),
+              const SizedBox(height: 4),
+              for (final _TooltipRow row in groups[g].rows)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Container(
+                        width: 8,
+                        height: 8,
+                        decoration: BoxDecoration(color: row.color, shape: BoxShape.circle),
+                      ),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          row.name,
+                          overflow: TextOverflow.ellipsis,
+                          style: labelStyle.copyWith(color: colorScheme.onSurfaceVariant),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Text(
+                        row.value,
+                        style: labelStyle.copyWith(
+                          color: colorScheme.onSurface,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
           ],
         ),
       ),

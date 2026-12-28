@@ -1,0 +1,81 @@
+# 更新日志
+
+[English](CHANGELOG.md) | 简体中文
+
+## 0.2.0
+
+### 新增
+
+- 双 Y 轴与双 X 轴：`XAxisPosition`（`bottom` / `top`）、`YAxisPosition`（`left` / `right`）、`SplitLineOption`（`show = true`）、`validateChartOption(ChartOption)` 顶层校验函数
+- 公开布局对象：`XAxisLayout`（单条 X 轴布局，含 `xOf` / `indexAtX` 等轴内映射）、`YAxisLayout`（单条 Y 轴布局，含 `yOf`）
+- `ChartTooltipGroup`（Tooltip 分组：`xAxisIndex` / `index` / `category` / `items`），作为 `ChartTooltipData.groups` 的元素类型
+- 轴配置新增可选字段：`CategoryAxisOption.position`、`ValueAxisOption.position`、`ValueAxisOption.splitLine`（默认 `SplitLineOption()`，仅数值 Y 轴）
+- 系列配置新增可选字段：`SeriesOption.xAxisIndex`、`SeriesOption.yAxisIndex`（默认 `0`）
+- 数据标签：`LabelOption`（`show` 默认 `false`、`position`、`formatter`、`builder`、`hideOverlap`、`color`、`fontSize`、`fontWeight`）、`LabelPosition`（`auto` / `top` / `inside` / `bottom` / `left` / `right`）、`ChartLabelData`、`ChartLabelFormatter`、`ChartLabelBuilder`；`SeriesOption.label` 默认关闭
+  - Canvas 纯文本标签：默认文本为原始数值字符串，可用 `formatter` 自定义；支持六种位置、边缘内移与 `hideOverlap`（默认关闭，按 `zIndex` 降序 → 声明索引降序 → 数据索引降序贪心保留）
+  - Widget 标签：`builder` 优先于 `formatter`，可返回文本 + 图标等自定义 Widget；按实际布局尺寸定位并裁剪到绘图区，不拦截手势
+- 折线数据点形状：`LineSeriesOption.symbolShape`（`circle` / `square` / `triangle` / `diamond`，默认 `null` 恒为圆，与图例形状互不影响）
+- 系列层级：`SeriesOption.zIndex`（默认 `0`，大者后绘制、在上层；仅影响绘制层叠）
+- 示例工程新增双轴、数据标签、数据点形状与层级演示；新增中英文 README 与中英文更新日志
+
+### 变更
+
+以下为破坏性变更与迁移方式：
+
+- **`ChartOption.xAxis`、`ChartOption.yAxis`**：删除单数字段，改为 `required List<CategoryAxisOption> xAxes` 与 `List<ValueAxisOption> yAxes`（各 1～2 条，非法抛 `ArgumentError`）。迁移：`xAxis: CategoryAxisOption(...)` → `xAxes: const [CategoryAxisOption(...)]`；`yAxis: ValueAxisOption(...)` → `yAxes: const [ValueAxisOption(...)]`（默认值已是单条 `ValueAxisOption()`，可省略）。系列通过 `xAxisIndex` / `yAxisIndex` 绑定轴，轴通过 `position` 指定位置（索引 0 默认底 / 左，索引 1 默认顶 / 右）
+- **`ChartTooltipData`**：删除 `index`、`category`、`items`，改为 `required List<ChartTooltipGroup> groups`（按 `xAxisIndex` 升序，每个分组只包含 `series.xAxisIndex` 等于该轴的可见系列）。迁移：自定义 `TooltipOption.builder` 由 `data.category` / `data.items` 改为 `data.groups.single.category` / `data.groups.single.items`（单轴）或遍历 `data.groups`（双轴）
+- **`ChartLayout`、`computeChartLayout`**：公开结构重构，删除旧构造与 `ticks`、`yLabels`、`xLabels`、`totalCount`、`firstIndex`、`lastIndex`、`bandStep`、`windowStart`、`windowSpan`、`visibleCount`、`isVisible`、`xOfIndex(int index)`、`yForValue(double value)`、`indexAtX(double dx)`；新增 `List<XAxisLayout> xAxes`、`List<YAxisLayout> yAxes` 与转发方法 `xOf(xAxisIndex, dataIndex)`、`indexAtX(xAxisIndex, dx)`、`yOf(yAxisIndex, value)`。迁移：`xOfIndex(i)` → `xOf(xAxisIndex, i)`（或 `layout.xAxes[xAxisIndex].xOf(i)`）；`yForValue(v)` → `yOf(yAxisIndex, v)`（或 `layout.yAxes[yAxisIndex].yOf(v)`）；**`indexAtX(dx)` → `indexAtX(xAxisIndex, dx)`（或 `layout.xAxes[xAxisIndex].indexAtX(dx)`）**；`totalCount` / `firstIndex` / `lastIndex` / `bandStep` / `windowStart` / `windowSpan` / `visibleCount` / `isVisible` → `layout.xAxes[xAxisIndex]` 的同名字段或方法；`ticks` / `yLabels` → `layout.yAxes[yAxisIndex].ticks` / `labels`；`xLabels` → `layout.xAxes[xAxisIndex].labels`。`computeChartLayout` 参数列表不变，返回结构破坏性变更
+- **`ChartPainter`（`activeIndex` → `activeIndices`）**：删除 `int? activeIndex` 字段与构造参数，改为 `List<int?> activeIndices = const <int?>[]`（按 `xAxisIndex` 排列每条 X 轴的激活类目索引）。迁移：`activeIndex: i` → `activeIndices: [i]`（双轴按轴填写）
+- **`ChartPainter`（新增必填参数）**：新增 `required TextStyle dataLabelBaseStyle` 构造参数，作为数据标签的基底文字样式（`ChartView` 自行传入主题 `textTheme.labelSmall` 回退样式）；直接构造 `ChartPainter` 的调用方必须传入
+- 行为变更：`computeChartLayout` 入口先校验配置，再归一化缩放窗口（先判 NaN / ±Infinity 回退，再 clamp，最后判反向 / 相等）；`ChartView` 在判空前先调用 `validateChartOption`；`tooltip.show` 关闭时清空所有轴的激活索引，重新开启不恢复旧选中；双 X 轴时十字线与 Tooltip 按轴分组
+
+### 修复
+
+无
+
+### 移除
+
+无（上述迁移中被删除的旧字段、旧成员及其替代已在「变更」对应条目说明，不重复列出）
+
+### 安全
+
+无
+
+## 0.1.0
+
+首个可用版本。
+
+### 图表与数据
+
+- 折线图、柱状图及二者组合图（纯 Flutter `CustomPainter` 绘制，无第三方依赖）
+- 多系列、平滑曲线（Catmull-Rom）、面积填充、数据点显示开关、`null` 断线
+- 柱状图自动包含 0 基线、多系列自动分组、正值圆顶 / 负值圆底
+- Y 轴自动“漂亮刻度”（`{1, 2, 2.5, 5, 10} × 10^n`）、`min` / `max` / `splitNumber`、自定义 `formatter`
+- 默认数值格式化 `formatAxisNumber`：`1.25万` / `1.23亿` / 千分位
+- 类目 X 轴标签按带宽自动抽稀
+
+### 动画
+
+- 入场动画：所有系列数值从 0 生长
+- 数据切换动画：旧值 → 新值逐点插值（`easeOutCubic`）
+- 图例显隐动画：柱状系列从基线伸缩 + 系列淡入淡出
+- `animationDuration` / `legendAnimationDuration` 可配置，设 `Duration.zero` 关闭
+
+### dataZoom
+
+- 横向平移窗口：拖动绘图区或底部滑块；点击滑块轨道跳转窗口中心
+- 仅绘制可见窗口内数据（窗口外不参与计算与绘制）
+- 滑块样式：`height`、`trackHeight`、`trackRadius`、`trackColor`、`windowRadius`、`selectedColor`、`borderColor`、`borderWidth`、`padding`
+- `sliderBuilder` 可完全自定义滑块
+
+### 图例与 Tooltip
+
+- 图例图形：`circle` / `square` / `triangle` / `diamond`，支持 `legendIconBuilder` 自定义；全局与系列级均可配置
+- Tooltip：内置卡片 + 十字线高亮；`TooltipOption.builder` 可根据命中数据完全自定义内容
+- 点击 / 横向拖动 / 长按拖动均可触发十字线 Tooltip
+
+### 其他
+
+- 跟随 `Theme`（轴文字、网格、Tooltip、滑块、十字线），支持暗色模式、RTL 与系统字体缩放
+- 空数据占位（`emptyBuilder` 可自定义）
+- 附带可运行 `example/` 工程与 27 项单元 / Widget 测试

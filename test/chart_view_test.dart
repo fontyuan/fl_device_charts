@@ -4,8 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 ChartOption _buildOption({bool tooltip = true}) {
   return ChartOption(
-    xAxis: const CategoryAxisOption(data: <String>['1月', '2月', '3月', '4月']),
-    yAxis: const ValueAxisOption(name: '销售额（万元）'),
+    xAxes: const <CategoryAxisOption>[CategoryAxisOption(data: <String>['1月', '2月', '3月', '4月'])],
+    yAxes: const <ValueAxisOption>[ValueAxisOption(name: '销售额（万元）')],
     tooltip: TooltipOption(show: tooltip),
     series: const <SeriesOption>[
       LineSeriesOption(name: '本年', data: <num>[120, 132, 101, 134], smooth: true, area: true),
@@ -16,8 +16,7 @@ ChartOption _buildOption({bool tooltip = true}) {
 
 ChartOption _animatedOption(List<num?> values) {
   return ChartOption(
-    xAxis: const CategoryAxisOption(data: <String>['1月', '2月', '3月']),
-    yAxis: const ValueAxisOption(),
+    xAxes: const <CategoryAxisOption>[CategoryAxisOption(data: <String>['1月', '2月', '3月'])],
     series: <SeriesOption>[
       LineSeriesOption(name: '销售额', data: values),
     ],
@@ -29,8 +28,7 @@ ChartOption _zoomOption() {
     '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12',
   ];
   return const ChartOption(
-    xAxis: CategoryAxisOption(data: months),
-    yAxis: ValueAxisOption(),
+    xAxes: <CategoryAxisOption>[CategoryAxisOption(data: months)],
     dataZoom: DataZoomOption(start: 0, end: 7 / 12),
     series: <SeriesOption>[
       LineSeriesOption(name: 'A', data: <num>[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]),
@@ -62,6 +60,8 @@ ChartPainter _painterOf(WidgetTester tester) {
   return paint.painter! as ChartPainter;
 }
 
+XAxisLayout _xAxisOf(WidgetTester tester) => _painterOf(tester).layout.xAxes.first;
+
 Widget _customLegendIcon(Color color, double size) {
   return SizedBox(key: const ValueKey<String>('custom_legend_icon'), width: size, height: size);
 }
@@ -82,7 +82,7 @@ void main() {
 
   testWidgets('shows empty placeholder when there is no data', (WidgetTester tester) async {
     const ChartOption option = ChartOption(
-      xAxis: CategoryAxisOption(data: <String>[]),
+      xAxes: <CategoryAxisOption>[CategoryAxisOption(data: <String>[])],
       series: <SeriesOption>[],
     );
     await _pumpChart(tester, option);
@@ -154,10 +154,11 @@ void main() {
   testWidgets('dataZoom limits visible indices and panning moves the window', (WidgetTester tester) async {
     await _pumpChart(tester, _zoomOption());
     ChartPainter painter = _painterOf(tester);
-    expect(painter.layout.totalCount, 12);
-    expect(painter.layout.firstIndex, 0);
-    expect(painter.layout.lastIndex, 6);
-    expect(painter.layout.visibleCount, 7);
+    XAxisLayout xAxis = painter.layout.xAxes.first;
+    expect(xAxis.totalCount, 12);
+    expect(xAxis.firstIndex, 0);
+    expect(xAxis.lastIndex, 6);
+    expect(xAxis.visibleCount, 7);
     expect(find.byKey(const ValueKey<String>('fl_device_charts_data_zoom_slider')), findsOneWidget);
 
     final Offset origin = tester.getTopLeft(_chartCanvasFinder);
@@ -166,18 +167,20 @@ void main() {
     await tester.dragFrom(origin + plot.center, Offset(-plot.width * 0.5, 0));
     await tester.pumpAndSettle();
     painter = _painterOf(tester);
+    xAxis = painter.layout.xAxes.first;
     // 平移后布局变化必须触发重绘，否则图表内容会停留在旧窗口。
     expect(painter.shouldRepaint(beforePan), isTrue);
-    expect(painter.layout.firstIndex, greaterThan(0));
-    expect(painter.layout.visibleCount, 7);
-    expect(painter.layout.lastIndex, painter.layout.firstIndex + 6);
+    expect(xAxis.firstIndex, greaterThan(0));
+    expect(xAxis.visibleCount, 7);
+    expect(xAxis.lastIndex, xAxis.firstIndex + 6);
 
     // 继续向左拖动，窗口应被钳制到末尾（显示最后 7 个类目）。
     await tester.dragFrom(origin + plot.center, Offset(-plot.width * 3, 0));
     await tester.pumpAndSettle();
     painter = _painterOf(tester);
-    expect(painter.layout.firstIndex, 5);
-    expect(painter.layout.lastIndex, 11);
+    xAxis = painter.layout.xAxes.first;
+    expect(xAxis.firstIndex, 5);
+    expect(xAxis.lastIndex, 11);
   });
 
   testWidgets('dataZoom slider drag moves the window', (WidgetTester tester) async {
@@ -186,21 +189,23 @@ void main() {
     await tester.drag(slider, const Offset(120, 0));
     await tester.pumpAndSettle();
     final ChartPainter painter = _painterOf(tester);
-    expect(painter.layout.firstIndex, greaterThan(0));
-    expect(painter.layout.visibleCount, 7);
+    expect(painter.layout.xAxes.first.firstIndex, greaterThan(0));
+    expect(painter.layout.xAxes.first.visibleCount, 7);
 
     // 继续向右拖到底：窗口应被钳制到末尾（显示最后 7 个类目）。
     await tester.drag(slider, const Offset(1000, 0));
     await tester.pumpAndSettle();
-    final ChartPainter atEnd = _painterOf(tester);
-    expect(atEnd.layout.firstIndex, 5);
-    expect(atEnd.layout.lastIndex, 11);
+    final XAxisLayout atEnd = _xAxisOf(tester);
+    expect(atEnd.firstIndex, 5);
+    expect(atEnd.lastIndex, 11);
   });
 
   testWidgets('dataZoom supports style configuration', (WidgetTester tester) async {
     const ChartOption option = ChartOption(
-      xAxis: CategoryAxisOption(data: <String>['1', '2', '3', '4', '5', '6', '7', '8']),
-      yAxis: ValueAxisOption(),
+      xAxes: <CategoryAxisOption>[
+        CategoryAxisOption(data: <String>['1', '2', '3', '4', '5', '6', '7', '8']),
+      ],
+      yAxes: <ValueAxisOption>[ValueAxisOption()],
       dataZoom: DataZoomOption(
         end: 0.5,
         height: 32,
@@ -252,10 +257,11 @@ void main() {
       (WidgetTester tester) async {
     ChartDataZoomSliderData? sliderData;
     final ChartOption option = ChartOption(
-      xAxis: const CategoryAxisOption(
-        data: <String>['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'],
-      ),
-      yAxis: const ValueAxisOption(),
+      xAxes: const <CategoryAxisOption>[
+        CategoryAxisOption(
+          data: <String>['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'],
+        ),
+      ],
       dataZoom: DataZoomOption(
         end: 7 / 12,
         sliderBuilder: (BuildContext context, ChartDataZoomSliderData data) {
@@ -276,20 +282,20 @@ void main() {
     sliderData!.jumpTo(0.5);
     await tester.pumpAndSettle();
     ChartPainter painter = _painterOf(tester);
-    expect(painter.layout.firstIndex, 2);
-    expect(painter.layout.lastIndex, 8);
+    expect(painter.layout.xAxes.first.firstIndex, 2);
+    expect(painter.layout.xAxes.first.lastIndex, 8);
 
     sliderData!.panByFraction(0.2);
     await tester.pumpAndSettle();
     painter = _painterOf(tester);
-    expect(painter.layout.firstIndex, greaterThan(2));
-    expect(painter.layout.visibleCount, 7);
+    expect(painter.layout.xAxes.first.firstIndex, greaterThan(2));
+    expect(painter.layout.xAxes.first.visibleCount, 7);
   });
 
   testWidgets('legend supports built-in shapes, per-series override and custom builder',
       (WidgetTester tester) async {
     const ChartOption option = ChartOption(
-      xAxis: CategoryAxisOption(data: <String>['A', 'B']),
+      xAxes: <CategoryAxisOption>[CategoryAxisOption(data: <String>['A', 'B'])],
       legend: LegendOption(iconShape: LegendIconShape.triangle, iconSize: 12),
       series: <SeriesOption>[
         LineSeriesOption(name: 'S1', data: <num>[1, 2]),
@@ -309,14 +315,14 @@ void main() {
 
   testWidgets('tooltip supports custom builder driven by hit data', (WidgetTester tester) async {
     final ChartOption option = ChartOption(
-      xAxis: const CategoryAxisOption(data: <String>['1月', '2月', '3月']),
-      yAxis: const ValueAxisOption(),
+      xAxes: const <CategoryAxisOption>[CategoryAxisOption(data: <String>['1月', '2月', '3月'])],
       tooltip: TooltipOption(
         builder: (BuildContext context, ChartTooltipData data) {
-          final String values = data.items
+          final ChartTooltipGroup group = data.groups.single;
+          final String values = group.items
               .map((ChartTooltipItem item) => '${item.name}=${item.formattedValue}')
               .join(',');
-          return Text('custom:${data.index}:${data.category}:$values');
+          return Text('custom:${group.index}:${group.category}:$values');
         },
       ),
       series: const <SeriesOption>[
@@ -328,7 +334,7 @@ void main() {
 
     final ChartPainter painter = _painterOf(tester);
     final Offset origin = tester.getTopLeft(_chartCanvasFinder);
-    await tester.tapAt(origin + Offset(painter.layout.xOfIndex(1), painter.layout.plotRect.center.dy));
+    await tester.tapAt(origin + Offset(painter.layout.xOf(0, 1), painter.layout.plotRect.center.dy));
     await tester.pump();
 
     expect(find.byKey(const ValueKey<String>('fl_device_charts_tooltip')), findsOneWidget);
@@ -340,14 +346,14 @@ void main() {
 
     final ChartPainter painter = _painterOf(tester);
     final Offset origin = tester.getTopLeft(_chartCanvasFinder);
-    await tester.tapAt(origin + Offset(painter.layout.xOfIndex(1), painter.layout.plotRect.center.dy));
+    await tester.tapAt(origin + Offset(painter.layout.xOf(0, 1), painter.layout.plotRect.center.dy));
     await tester.pump();
 
     expect(find.byKey(const ValueKey<String>('fl_device_charts_tooltip')), findsOneWidget);
     expect(find.text('2月'), findsOneWidget);
     expect(find.text('132'), findsOneWidget);
     expect(find.text('110'), findsOneWidget);
-    expect(_painterOf(tester).activeIndex, 1);
+    expect(_painterOf(tester).activeIndices, <int?>[1]);
   });
 
   testWidgets('tooltip interaction is disabled when tooltip.show is false', (WidgetTester tester) async {
@@ -355,11 +361,49 @@ void main() {
 
     final ChartPainter painter = _painterOf(tester);
     final Offset origin = tester.getTopLeft(_chartCanvasFinder);
-    await tester.tapAt(origin + Offset(painter.layout.xOfIndex(1), painter.layout.plotRect.center.dy));
+    await tester.tapAt(origin + Offset(painter.layout.xOf(0, 1), painter.layout.plotRect.center.dy));
     await tester.pump();
 
     expect(find.byKey(const ValueKey<String>('fl_device_charts_tooltip')), findsNothing);
-    expect(_painterOf(tester).activeIndex, isNull);
+    expect(_painterOf(tester).activeIndices, isEmpty);
+  });
+
+  testWidgets('non-finite dataZoom values fall back to the full window in ChartView', (WidgetTester tester) async {
+    const List<String> months = <String>['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'];
+    ChartOption optionFor(double start, double end) {
+      return ChartOption(
+        xAxes: const <CategoryAxisOption>[CategoryAxisOption(data: months)],
+        dataZoom: DataZoomOption(start: start, end: end),
+        series: const <SeriesOption>[
+          LineSeriesOption(name: 'A', data: <num>[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]),
+        ],
+      );
+    }
+
+    final List<List<double>> fallbackWindows = <List<double>>[
+      <double>[0.5, double.infinity],
+      <double>[double.negativeInfinity, 0.8],
+      <double>[double.nan, 0.8],
+      <double>[0.2, double.nan],
+      <double>[-0.5, 1.5],
+      <double>[0.8, 0.2],
+      <double>[0.5, 0.5],
+    ];
+    for (final List<double> window in fallbackWindows) {
+      await _pumpChart(tester, optionFor(window[0], window[1]));
+      final XAxisLayout axis = _xAxisOf(tester);
+      expect(axis.firstIndex, 0, reason: 'zoom $window');
+      expect(axis.lastIndex, 11, reason: 'zoom $window');
+      expect(axis.visibleCount, 12, reason: 'zoom $window');
+      expect(axis.bandStep, closeTo(axis.plotRect.width / 12, 1e-9), reason: 'zoom $window');
+    }
+
+    // 有限合法窗口仍正常生效，不受回退逻辑影响。
+    await _pumpChart(tester, optionFor(0.5, 1));
+    final XAxisLayout half = _xAxisOf(tester);
+    expect(half.firstIndex, 6);
+    expect(half.lastIndex, 11);
+    expect(half.visibleCount, 6);
   });
 }
 

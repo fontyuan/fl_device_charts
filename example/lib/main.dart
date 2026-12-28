@@ -12,10 +12,31 @@ Widget _barLegendIcon(Color color, double size) {
   return Icon(Icons.bar_chart_rounded, size: size + 2, color: color);
 }
 
+String _percentFormatter(num value) => '${value.toStringAsFixed(0)}%';
+
+String _wanLabelFormatter(ChartLabelData data) => '${data.value}万';
+
+/// 带小图标的 Widget 数据标签。
+Widget _buildOrderLabel(BuildContext context, ChartLabelData data) {
+  final Color color = Theme.of(context).colorScheme.onSurfaceVariant;
+  return Row(
+    mainAxisSize: MainAxisSize.min,
+    children: <Widget>[
+      Icon(Icons.shopping_cart_outlined, size: 10, color: color),
+      const SizedBox(width: 2),
+      Text(
+        '${data.value}',
+        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: color),
+      ),
+    ],
+  );
+}
+
 /// 柱状图示例的自定义 Tooltip 内容。
 Widget _buildBarTooltip(BuildContext context, ChartTooltipData data) {
   final ColorScheme colorScheme = Theme.of(context).colorScheme;
-  final ChartTooltipItem? item = data.items.isEmpty ? null : data.items.first;
+  final ChartTooltipGroup? group = data.groups.isEmpty ? null : data.groups.first;
+  final ChartTooltipItem? item = group == null || group.items.isEmpty ? null : group.items.first;
   return DecoratedBox(
     decoration: BoxDecoration(
       color: colorScheme.inverseSurface,
@@ -28,7 +49,7 @@ Widget _buildBarTooltip(BuildContext context, ChartTooltipData data) {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           Text(
-            '${data.category} 同比增速',
+            '${group?.category ?? ''} 同比增速',
             style: TextStyle(
               fontSize: 11,
               color: colorScheme.onInverseSurface.withValues(alpha: 0.8),
@@ -129,8 +150,8 @@ class _DemoPageState extends State<DemoPage> {
   }
 
   ChartOption get _comboOption => ChartOption(
-        xAxis: const CategoryAxisOption(data: _months),
-        yAxis: const ValueAxisOption(name: '销售额（万元）'),
+        xAxes: const <CategoryAxisOption>[CategoryAxisOption(data: _months)],
+        yAxes: const <ValueAxisOption>[ValueAxisOption(name: '销售额（万元）')],
         // 窗口显示 7 个类目，可左右拖动平移；窗口外的数据不会被绘制。
         // 滑块样式可配置（轨道/选中窗口颜色、高度、圆角、边框等），也可用 sliderBuilder 完全自定义。
         dataZoom: const DataZoomOption(
@@ -163,14 +184,140 @@ class _DemoPageState extends State<DemoPage> {
       );
 
   static const ChartOption _barOption = ChartOption(
-        xAxis: CategoryAxisOption(data: <String>['1月', '2月', '3月', '4月', '5月', '6月', '7月']),
-        yAxis: ValueAxisOption(name: '同比增速（%）'),
+        xAxes: <CategoryAxisOption>[
+          CategoryAxisOption(data: <String>['1月', '2月', '3月', '4月', '5月', '6月', '7月']),
+        ],
+        yAxes: <ValueAxisOption>[ValueAxisOption(name: '同比增速（%）')],
         legend: LegendOption(iconSize: 12, iconBuilder: _barLegendIcon),
         tooltip: TooltipOption(builder: _buildBarTooltip),
         series: <SeriesOption>[
           BarSeriesOption(name: '同比增速', data: <num>[45, 62, -18, 38, 54, -8, 70]),
         ],
       );
+
+  static const ChartOption _dualAxisOption = ChartOption(
+    xAxes: <CategoryAxisOption>[
+      CategoryAxisOption(
+        data: <String>['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8月'],
+      ),
+      CategoryAxisOption(
+        data: <String>['2025 Q1', '2025 Q2', '2025 Q3', '2025 Q4'],
+        position: XAxisPosition.top,
+      ),
+    ],
+    yAxes: <ValueAxisOption>[
+      ValueAxisOption(name: '销售额（万元）'),
+      ValueAxisOption(
+        name: '利润率（%）',
+        formatter: _percentFormatter,
+        splitLine: SplitLineOption(show: false),
+      ),
+    ],
+    series: <SeriesOption>[
+      BarSeriesOption(
+        name: '季度销售额（顶部轴）',
+        data: <num>[360, 410, 450, 520],
+        xAxisIndex: 1,
+        color: Color(0x335470C6),
+        barRadius: 2,
+      ),
+      LineSeriesOption(
+        name: '月度销售额（左轴）',
+        data: <num>[128, 142, 135, 168, 150, 160, 140, 165],
+        smooth: true,
+      ),
+      LineSeriesOption(
+        name: '利润率（右轴）',
+        data: <num>[12.5, 14.0, 13.2, 15.1, 14.8, 16.0, 15.5, 14.2],
+        yAxisIndex: 1,
+        symbolSize: 5,
+      ),
+    ],
+  );
+
+  static final ChartOption _labelOption = ChartOption(
+    xAxes: const <CategoryAxisOption>[
+      CategoryAxisOption(data: <String>['1月', '2月', '3月', '4月', '5月', '6月']),
+    ],
+    series: <SeriesOption>[
+      LineSeriesOption(
+        name: '客流量（万）',
+        data: const <num>[120, 150, 140, 180, 200, 170],
+        smooth: true,
+        label: LabelOption(
+          show: true,
+          position: LabelPosition.top,
+          formatter: _wanLabelFormatter,
+          hideOverlap: true,
+        ),
+      ),
+      BarSeriesOption(
+        name: '订单量（万单）',
+        data: const <num>[80, 110, 100, 130, 150, 120],
+        label: LabelOption(
+          show: true,
+          builder: _buildOrderLabel,
+        ),
+      ),
+    ],
+  );
+
+  static const ChartOption _symbolOption = ChartOption(
+    xAxes: <CategoryAxisOption>[
+      CategoryAxisOption(data: <String>['1月', '2月', '3月', '4月', '5月', '6月']),
+    ],
+    series: <SeriesOption>[
+      LineSeriesOption(
+        name: '圆',
+        data: <num>[60, 70, 65, 80, 75, 90],
+        symbolShape: LegendIconShape.circle,
+        symbolSize: 8,
+        smooth: true,
+      ),
+      LineSeriesOption(
+        name: '方',
+        data: <num>[110, 130, 120, 150, 140, 160],
+        symbolShape: LegendIconShape.square,
+        symbolSize: 8,
+        smooth: true,
+      ),
+      LineSeriesOption(
+        name: '三角',
+        data: <num>[170, 180, 175, 200, 190, 210],
+        symbolShape: LegendIconShape.triangle,
+        symbolSize: 8,
+        smooth: true,
+      ),
+      LineSeriesOption(
+        name: '菱形',
+        data: <num>[230, 250, 240, 270, 260, 280],
+        symbolShape: LegendIconShape.diamond,
+        symbolSize: 8,
+        smooth: true,
+      ),
+    ],
+  );
+
+  static const ChartOption _zIndexOption = ChartOption(
+    xAxes: <CategoryAxisOption>[
+      CategoryAxisOption(data: <String>['1月', '2月', '3月', '4月', '5月', '6月']),
+    ],
+    series: <SeriesOption>[
+      LineSeriesOption(
+        name: '高优先级（zIndex: 10）',
+        data: <num>[120, 150, 110, 170, 140, 180],
+        color: Color(0xFF5470C6),
+        lineWidth: 4,
+        zIndex: 10,
+      ),
+      LineSeriesOption(
+        name: '低优先级（zIndex: 0）',
+        data: <num>[100, 130, 150, 120, 180, 160],
+        color: Color(0xFFEE6666),
+        lineWidth: 4,
+      ),
+    ],
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -203,6 +350,30 @@ class _DemoPageState extends State<DemoPage> {
             title: '正负柱状图',
             subtitle: '自定义图例图形（柱状图标）、自定义 Tooltip 内容；柱状图自动包含 0 基线',
             child: ChartView(option: _barOption, height: 280),
+          ),
+          const SizedBox(height: 16),
+          const _ChartCard(
+            title: '双 Y 轴 + 双 X 轴',
+            subtitle: '左轴看销售额、右轴看利润率；底部为月份类目轴、顶部为季度类目轴（各自独立带宽）。Tooltip 按 X 轴分组显示',
+            child: ChartView(option: _dualAxisOption, height: 340),
+          ),
+          const SizedBox(height: 16),
+          _ChartCard(
+            title: '数据标签（文本 formatter + 带图标 Widget builder）',
+            subtitle: '折线在点上方显示自定义文本（hideOverlap 开启，重叠时自动隐藏）；柱状用 Row + Icon 自定义 Widget 标签展示数值',
+            child: ChartView(option: _labelOption, height: 340),
+          ),
+          const SizedBox(height: 16),
+          const _ChartCard(
+            title: '折线数据点形状（symbolShape）',
+            subtitle: '数据点默认圆形且与图例互不影响：各系列分别指定圆 / 方 / 三角 / 菱形，而图例保持默认圆形',
+            child: ChartView(option: _symbolOption, height: 340),
+          ),
+          const SizedBox(height: 16),
+          const _ChartCard(
+            title: '系列层级（zIndex）',
+            subtitle: '高优先级系列虽然声明在前、zIndex 更大，因此后绘制并盖在低优先级折线上方；图例与 Tooltip 仍按声明顺序排列',
+            child: ChartView(option: _zIndexOption, height: 320),
           ),
         ],
       ),

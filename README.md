@@ -1,59 +1,64 @@
 # fl_device_charts
 
-<img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="license" /> <img src="https://img.shields.io/badge/Flutter-%3E%3D3.27-02569B?logo=flutter" alt="flutter" />
+English | [简体中文](README.zh-CN.md)
 
-轻量、零第三方依赖的 Flutter 图表包，采用 ECharts 风格声明式配置，基于 `CustomPainter` 纯 Canvas 绘制。
+<img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="license" /> <img src="https://img.shields.io/badge/Flutter-%3E%3D3.27-02569B?logo=flutter" alt="flutter" /> <img src="https://img.shields.io/badge/version-0.2.0-5470C6" alt="version" />
 
-A lightweight, dependency-free chart package for Flutter with an ECharts-like declarative API.
+A lightweight, dependency-free chart package for Flutter with an ECharts-like declarative API, drawn purely on a `CustomPainter` Canvas.
 
 <p align="center">
-  <img src="doc/images/overview.png" width="360" alt="fl_device_charts 浅色示例" />
+  <img src="doc/images/overview.png" width="360" alt="fl_device_charts light example" />
   &nbsp;&nbsp;
-  <img src="doc/images/overview_dark.png" width="360" alt="fl_device_charts 深色示例" />
+  <img src="doc/images/overview_dark.png" width="360" alt="fl_device_charts dark example" />
 </p>
 
-**当前版本（0.1.0 首期）能力：**
+**What's in 0.2.0:**
 
-- 折线图、柱状图及二者组合图
-- 入场动画、数据切换过渡动画、图例切换系列显隐动画
-- `dataZoom`：横向平移窗口（拖动绘图区 / 底部滑块），窗口外数据不绘制，滑块样式可配置或完全自定义
-- 图例：内置圆 / 方 / 三角 / 菱形 + 自定义图形 builder，支持系列级覆盖
-- Tooltip 与十字线：内置卡片 + 自定义内容 builder
-- 自动“漂亮刻度”、数值格式化（`万` / `亿` / 千分位）、类目标签自动抽稀、跟随主题、支持 RTL 与系统字体缩放
-- 支持 Android / iOS / Web / Windows / macOS / Linux（纯 Dart 绘制，不涉及原生通道）
+- Line, bar and combination charts
+- **Dual Y axes (left / right) and dual X axes (bottom / top)**: every Y axis has its own ticks, range and `splitLine`; every X axis can have its own categories and band width; series bind to axes through `xAxisIndex` / `yAxisIndex`
+- **Data labels** for lines and bars, off by default; default text is the raw value string, with series-level `formatter` (plain text) and `builder` (custom Widget such as text + icon); positions, styles and `hideOverlap` are configurable
+- **Line point shapes via `symbolShape`**: circle / square / triangle / diamond; defaults to circle and is independent of legend shapes
+- **Series layering via `zIndex`**: higher values draw later and sit on top; only painting order changes — legend / Tooltip order and bar slots stay untouched
+- Entry animation, data-change transition and legend visibility animation
+- `dataZoom`: pan a horizontal window by dragging the plot or the bottom slider; data outside the window is not drawn; slider styling is configurable or fully custom; all X axes share the same window ratio
+- Legend: built-in circle / square / triangle / diamond plus a custom icon builder, overridable per series
+- Tooltip and crosshair: built-in card plus a custom content builder; with two X axes the data is grouped by axis, and each group contains only the series bound to that axis
+- Automatic "nice ticks", number formatting (`万` / `亿` / thousands separators), automatic X label thinning, theme awareness, RTL and system text scaling
+- Runs on Android / iOS / Web / Windows / macOS / Linux (pure Dart painting, no native channels)
 
 ---
 
-## 环境要求
+## Requirements
 
-| 项 | 要求 |
+| Item | Requirement |
 |---|---|
-| Flutter | `>= 3.27.0`（用到 `Color.withValues`、`Color.a`） |
+| Flutter | `>= 3.27.0` (uses `Color.withValues`, `Color.a`) |
 | Dart SDK | `>= 3.1.0 < 4.0.0` |
-| 第三方依赖 | 无（仅依赖 Flutter SDK） |
+| Third-party dependencies | None (Flutter SDK only) |
+| CI-verified version | Flutter `3.38.2` (pinned in `.github/workflows/ci.yml`) |
 
 ---
 
-## 安装
+## Installation
 
-### 方式一：Git 依赖（独立仓库，推荐）
+### Option 1: Git dependency (recommended)
 
 ```yaml
 dependencies:
   fl_device_charts:
     git:
       url: https://github.com/fontyuan/fl_device_charts.git
-      ref: main # 也可写 tag / commit，例如 v0.1.0
+      ref: main # a tag or commit also works, e.g. v0.2.0
 ```
 
-### 方式二：本地 path 依赖（同机并行开发）
+### Option 2: Local path dependency (parallel development on one machine)
 
-把 `fl_device_charts` 与业务项目放在同一级目录：
+Keep `fl_device_charts` next to your app project:
 
 ```text
 workspace/
-├── fl_device_charts/        # 本仓库
-└── my_app/           # 业务项目
+├── fl_device_charts/        # this repository
+└── my_app/                  # your app
 ```
 
 ```yaml
@@ -62,15 +67,23 @@ dependencies:
     path: ../fl_device_charts
 ```
 
-### 方式三：复制包目录
+### Option 3: Copy the package directory
 
-把整个仓库拷到业务项目（如 `third_party/fl_device_charts/`），再按方式二写 `path`。
+Copy the repository into your app (e.g. `third_party/fl_device_charts/`) and use `path` as in option 2.
 
-之后执行 `flutter pub get`。若本机镜像源鉴权失败，可用 `flutter pub get --offline`。
+Then run `flutter pub get`. If your local mirror requires authentication, try `flutter pub get --offline`.
+
+### Migrating from 0.1.0
+
+0.2.0 contains breaking API changes. See the 0.2.0 section of [CHANGELOG.md](CHANGELOG.md) for the complete list and replacements; the main changes are:
+
+- `ChartOption(xAxis: …, yAxis: …)` → `ChartOption(xAxes: [CategoryAxisOption(…)], yAxes: [ValueAxisOption(…)])`
+- Custom Tooltip: `data.category` / `data.items` → `data.groups` (`data.groups.single` for a single axis)
+- Code reading `ChartLayout` / `ChartPainter` directly: use `layout.xAxes[i]` / `layout.yAxes[i]` and `activeIndices`, and pass `dataLabelBaseStyle` to `ChartPainter`
 
 ---
 
-## 快速开始
+## Quick Start
 
 ```dart
 import 'package:fl_device_charts/fl_device_charts.dart';
@@ -82,13 +95,13 @@ class SalesChart extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ChartView(
-      height: 280, // 必须给确定高度
+      height: 280, // a bounded height is required
       option: ChartOption(
-        xAxis: const CategoryAxisOption(data: ['1月', '2月', '3月', '4月']),
-        yAxis: const ValueAxisOption(name: '销售额（万元）'),
+        xAxes: const [CategoryAxisOption(data: ['Jan', 'Feb', 'Mar', 'Apr'])],
+        yAxes: const [ValueAxisOption(name: 'Sales (10k)')],
         series: [
-          const LineSeriesOption(name: '本年', data: [120, 132, 101, 134], smooth: true, area: true),
-          const BarSeriesOption(name: '目标', data: [100, 110, 120, 130]),
+          const LineSeriesOption(name: 'This year', data: [120, 132, 101, 134], smooth: true, area: true),
+          const BarSeriesOption(name: 'Target', data: [100, 110, 120, 130]),
         ],
       ),
     );
@@ -96,135 +109,220 @@ class SalesChart extends StatelessWidget {
 }
 ```
 
-三条使用约定：
+Three rules of thumb:
 
-1. **`ChartView` 必须有确定高度**（`height` 默认 240）。不要直接放进高度无界的容器（例如未定高的 `ListView` 子项）。
-2. **数据/配置变化时传入新的 `ChartOption` 实例**。数据内容变化会自动播放数据切换动画；数据完全一致时不会重播。
-3. 宽度默认撑满父容器；需要固定宽度可传 `width`。
+1. **`ChartView` needs a bounded height** (`height` defaults to 240). Do not place it directly in a vertically unbounded container (for example a `ListView` child without a height).
+2. **Pass a new `ChartOption` instance when data/configuration changes.** Changing data plays the transition animation; identical data does not replay it.
+3. Width fills the parent by default; pass `width` for a fixed width. Axis counts (`xAxes` / `yAxes`: 1–2 each), position conflicts and series axis indices are validated during build and throw `ArgumentError` when invalid — even when the chart has no data.
 
 ---
 
-## 交互说明
+## Interaction
 
-| 手势 / 操作 | 行为 |
+| Gesture / action | Behavior |
 |---|---|
-| 点击绘图区、长按拖动 | 十字线 + 数据点高亮 + Tooltip（左右需落在绘图区范围内） |
-| 横向拖动绘图区 | 未启用可平移 dataZoom 时：移动十字线；已启用（`dataZoom != null` 且 `end - start < 1`）时：平移窗口 |
-| 横向拖动底部滑块 | 平移窗口（向右拖动看更晚的数据） |
-| 点击滑块轨道 | 把窗口中心跳到点击位置 |
-| 点击图例项 | 切换对应系列显隐（带显隐动画），Tooltip 会跳过隐藏系列 |
+| Tap the plot, long-press drag | Each X axis snaps to its nearest visible category and draws its own crosshair; the Tooltip is grouped by X axis (only series bound to that axis) |
+| Horizontal drag on the plot | Without a pannable dataZoom: move the crosshair; with one (`dataZoom != null` and `end - start < 1`): pan the window of all X axes |
+| Horizontal drag on the bottom slider | Pan the window (drag right to see later data) |
+| Tap the slider track | Jump the window center to the tapped position |
+| Tap a legend item | Toggle that series (with animation); Tooltip skips hidden series; legend order always follows declaration order |
 
-补充：`dataZoom.showSlider = false` 只是隐藏滑块，依然可以**拖动绘图区**平移窗口。
+Notes:
+
+- `dataZoom.showSlider = false` only hides the slider; you can still **drag the plot** to pan.
+- With two X axes each axis snaps independently using its own band width; when the axes have different category counts their positions do not have to align. The Tooltip card shows one group per X axis that has data, with its category title and matching series rows.
+- When `tooltip.show = false` gestures stop responding; re-enabling does not restore the previous selection.
 
 ---
 
-## 配置速查
+## Configuration Reference
 
-### ChartOption（顶层）
+### ChartOption (top level)
 
-| 字段 | 类型 | 默认 | 说明 |
+| Field | Type | Default | Description |
 |---|---|---|---|
-| `xAxis` | `CategoryAxisOption` | 必填 | 类目 X 轴 |
-| `series` | `List<SeriesOption>` | 必填 | 系列列表，后绘制覆盖先绘制 |
-| `yAxis` | `ValueAxisOption` | 默认值 | 数值 Y 轴 |
-| `legend` | `LegendOption` | 默认值 | 图例 |
-| `tooltip` | `TooltipOption` | 默认值 | Tooltip 与十字线 |
-| `dataZoom` | `DataZoomOption?` | `null` | 横向窗口平移；为 null 展示全部类目且不可平移 |
-| `padding` | `EdgeInsets` | `(8, 8, 12, 6)` | 图表内边距 |
-| `gridColor` | `Color?` | 主题 `outlineVariant` | 网格线颜色 |
-| `axisLabelStyle` | `TextStyle?` | 主题 `labelSmall` + `onSurfaceVariant` | 轴文字样式（会与主题样式 merge） |
-| `colorOf(int index)` | `Color` | — | 第 index 个系列颜色：系列自身 `color` 优先，否则默认调色板 |
+| `xAxes` | `List<CategoryAxisOption>` | required | 1–2 category X axes (index 0 defaults to bottom, index 1 to top) |
+| `series` | `List<SeriesOption>` | required | Series list; painting order is `zIndex` ascending, then declaration order (later declared wins on ties) |
+| `yAxes` | `List<ValueAxisOption>` | one default axis | 1–2 value Y axes (index 0 defaults to left, index 1 to right) |
+| `legend` | `LegendOption` | defaults | Legend |
+| `tooltip` | `TooltipOption` | defaults | Tooltip and crosshair |
+| `dataZoom` | `DataZoomOption?` | `null` | Horizontal pan window; null shows all categories and disables panning |
+| `padding` | `EdgeInsets` | `(8, 8, 12, 6)` | Outer padding |
+| `gridColor` | `Color?` | theme `outlineVariant` | Grid line color |
+| `axisLabelStyle` | `TextStyle?` | theme `labelSmall` + `onSurfaceVariant` | Axis text style (merged over the theme style) |
+| `colorOf(int index)` | `Color` | — | Color of series `index`: its own `color` if set, otherwise the default palette |
+
+The exported top-level `validateChartOption(ChartOption option)` can be called directly: it checks that axis counts are 1–2, that resolved axis positions do not conflict, and that series `xAxisIndex` / `yAxisIndex` are in range, throwing `ArgumentError` otherwise. `ChartView` calls it before its empty-state check; `computeChartLayout` also calls it on entry.
 
 ### CategoryAxisOption / ValueAxisOption
 
 ```dart
-const CategoryAxisOption(data: ['1月', '2月', '3月']);
+const CategoryAxisOption(
+  data: ['Jan', 'Feb', 'Mar'],
+  position: XAxisPosition.bottom, // optional; index 0 defaults to bottom, index 1 to the opposite top side
+);
 
 const ValueAxisOption(
-  name: '销售额（万元）', // 绘制在绘图区左上方
-  min: 0,               // 不传则按数据自动取整
-  max: 300,             // 不传则按数据自动向外取整
-  splitNumber: 5,       // 期望刻度分段数（实际会按漂亮刻度微调）
-  formatter: null,      // 默认 formatAxisNumber；同时用于 Tooltip 的 formattedValue
+  name: 'Sales (10k)', // drawn above the plot (left axis left-aligned, right axis right-aligned)
+  min: 0,              // omitted: rounded from data
+  max: 300,            // omitted: rounded outward from data
+  splitNumber: 5,      // desired tick segments (nice ticks may adjust slightly)
+  formatter: null,     // defaults to formatAxisNumber; also used as reference formatting for Tooltip and labels
+  position: YAxisPosition.left, // optional; index 0 defaults to left, index 1 to right
+  splitLine: SplitLineOption(show: true), // horizontal grid lines; value Y axes only
 );
 ```
 
-`formatAxisNumber` 默认规则：`|v| >= 1e8` → `1.23亿`；`>= 1e4` → `1.25万`；其余千分位 + 最多 4 位小数去尾零（如 `1,200`、`12.5`）。刻度算法使用 `{1, 2, 2.5, 5, 10} × 10^n`。
+Axis rules:
 
-### 系列
+- `xAxes` and `yAxes` must each contain 1 or 2 axes; if both resolve to the same side (for example both explicitly `bottom`) an `ArgumentError` is thrown.
+- When `position` is omitted, index 0 is `bottom` for X / `left` for Y, and index 1 takes the opposite side of the resolved index-0 position.
+- Each Y axis computes ticks and range only from the series bound to it (`yAxisIndex`); if a bar series is bound to that axis it automatically includes the zero baseline. The two Y axes are not forced to align ticks.
+- Every value Y axis draws its own `splitLine` by default and can opt out with `SplitLineOption(show: false)`. Category X axes have no `splitLine` and draw no vertical grid lines.
+- Every X axis has its own `data` and band width; all X axes share the same `dataZoom` ratio, converted to each axis's category count. An X axis with empty `data` is valid and draws no points, bars, labels or highlights.
 
-`SeriesOption` 为 sealed 基类，只有两种：
+`formatAxisNumber` rules: `|v| >= 1e8` → `1.23亿`; `>= 1e4` → `1.25万`; otherwise thousands separators with up to 4 decimals and trailing zeros trimmed (e.g. `1,200`, `12.5`). Tick intervals use `{1, 2, 2.5, 5, 10} × 10^n`.
 
-| 公共字段 | 类型 | 说明 |
-|---|---|---|
-| `name` | `String` | 必填，图例与 Tooltip 名称 |
-| `data` | `List<num?>` | 必填，`null` / 非有限数视为断点或缺失 |
-| `color` | `Color?` | 不传走默认调色板 |
-| `legendIconShape` | `LegendIconShape?` | 覆盖全局图例图形 |
-| `legendIconBuilder` | `ChartLegendIconBuilder?` | 覆盖全局自定义图例图形 |
+### Series
+
+`SeriesOption` is a sealed base class with two implementations: `LineSeriesOption` and `BarSeriesOption`.
+
+| Common field | Type | Default | Description |
+|---|---|---|---|
+| `name` | `String` | required | Legend and Tooltip name |
+| `data` | `List<num?>` | required | `null` / non-finite values are treated as gaps |
+| `color` | `Color?` | palette | Series color |
+| `legendIconShape` | `LegendIconShape?` | global legend shape | Per-series legend icon shape override |
+| `legendIconBuilder` | `ChartLegendIconBuilder?` | global legend builder | Per-series custom legend icon override |
+| `xAxisIndex` | `int` | `0` | Index of the bound X axis in `xAxes` |
+| `yAxisIndex` | `int` | `0` | Index of the bound Y axis in `yAxes` |
+| `zIndex` | `int` | `0` | Series painting layer; larger draws on top; ties use declaration order |
+| `label` | `LabelOption` | off | Data label configuration (see below) |
 
 ```dart
 const LineSeriesOption(
-  name: '本年',
+  name: 'This year',
   data: [120, 132, 101, 134],
+  xAxisIndex: 0,
+  yAxisIndex: 0,
   lineWidth: 2,
-  smooth: true,      // Catmull-Rom 平滑曲线
-  showSymbol: true,  // 是否画数据点
+  smooth: true,      // Catmull-Rom smooth curves
+  showSymbol: true,  // draw data points
   symbolSize: 6,
-  area: false,       // 面积填充（14% 透明度）
+  symbolShape: LegendIconShape.diamond, // point shape; null always means circle and never reads legend shapes
+  area: false,       // area fill (14% opacity)
+  zIndex: 0,
 );
 
 const BarSeriesOption(
-  name: '目标',
+  name: 'Target',
   data: [100, 110, 120, 130],
-  barWidth: null,    // 默认按带宽与柱状系列数量自动计算
-  barRadius: 4,      // 正值圆顶部，负值圆底部
+  xAxisIndex: 0,
+  yAxisIndex: 0,
+  barWidth: null,    // defaults to bound X axis band width and the bar series count on that axis
+  barRadius: 4,      // rounded top for positive bars, rounded bottom for negative bars
+  zIndex: 0,
 );
 ```
 
-数据规则：
+Data and drawing rules:
 
-- 系列数据长度不足 `xAxis.data` 时缺失位置按空处理；多出的部分忽略。
-- 折线遇到 `null` / 非有限数会断开；只有单个有效点的段不连线（可用 `showSymbol` 显示点）。
-- 只要存在柱状系列，Y 轴范围自动包含 0 基线；柱状系列自动按类目等宽分组；图例隐藏某柱状系列时其余柱子的槽位保持不变，不会跳宽。
-- 多系列时默认按 `kDefaultSeriesColors`（ECharts 九色调色板）依次取色。
+- A series data index must be smaller than both `series.data.length` and the bound X axis category count; extra data is ignored and missing positions are treated as empty.
+- Lines break at `null` / non-finite values; a segment with a single valid point draws no line (`showSymbol: true` draws the point; with `showSymbol: false` a fallback dot of radius `lineWidth` is kept and is unaffected by `symbolShape`).
+- Line points are circles by default; changing `LegendOption.iconShape` or `legendIconShape` only affects the legend, changing `symbolShape` only affects points — they are independent.
+- Bar slots are grouped **per X axis**: all bar series with the same `xAxisIndex` (whether bound to the left or right Y axis) sit side by side in declaration order; different X axes compute their own slots. Slots and widths never change when a series is hidden or when `zIndex` changes.
+- If any bar series is bound to a Y axis, that axis's range automatically includes the zero baseline.
+- Multiple series take colors from `kDefaultSeriesColors` (ECharts nine-color palette).
+- `zIndex` only affects series painting layers (a series' area, line, symbols and Canvas text labels are painted together as one layer). It does not affect legend or Tooltip order, bar slots or widths, and does not order axes, grid lines or the crosshair.
+
+### Data labels (LabelOption)
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `show` | `bool` | `false` | Show labels |
+| `position` | `LabelPosition` | `auto` | `auto` / `top` / `inside` / `bottom` / `left` / `right` |
+| `formatter` | `String Function(ChartLabelData)?` | `null` | Returns plain single-line text; an empty string skips that label |
+| `builder` | `Widget Function(BuildContext, ChartLabelData)?` | `null` | Returns any Widget (e.g. text + icon); takes priority over `formatter` |
+| `hideOverlap` | `bool` | `false` | Canvas plain-text labels only: hide lower-priority labels that overlap (Widget labels never participate) |
+| `color` | `Color?` | series color | Plain-text label color |
+| `fontSize` | `double?` | base size | Plain-text label font size (base is theme `labelSmall`, fallback `TextStyle(fontSize: 11, height: 1.2)`) |
+| `fontWeight` | `FontWeight?` | base weight | Plain-text label font weight |
+
+`ChartLabelData` fields: `seriesIndex`, `dataIndex`, `series` (original series config), `seriesName`, `value` (the final target value, even during animation), `defaultText` (`value.toString()`), `category` (text of the bound X axis at this index), `xAxisIndex`, `yAxisIndex`, `color` (final series color).
+
+```dart
+LineSeriesOption(
+  name: 'Sales',
+  data: const [120, 132, 101],
+  label: LabelOption(
+    show: true,
+    position: LabelPosition.top,
+    formatter: (ChartLabelData data) => '${data.value}k',
+    hideOverlap: true,
+  ),
+)
+
+BarSeriesOption(
+  name: 'Orders',
+  data: const [80, 110, 100],
+  label: LabelOption(
+    show: true,
+    builder: (BuildContext context, ChartLabelData data) => Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Icon(Icons.shopping_cart_outlined, size: 10),
+        const SizedBox(width: 2),
+        Text('${data.value}', style: const TextStyle(fontSize: 10)),
+      ],
+    ),
+  ),
+)
+```
+
+Label behavior:
+
+- The default text is the **raw value string** (`value.toString()`, so `12000` shows as `12000`), not the axis-formatted `1.2万`; use `formatter` for other formats.
+- `auto` position: lines place labels above the point; bars place positive values above the bar top, negative values below the bar bottom, and zero values above the zero baseline. Every position is shifted inside the plot edges when needed and finally clipped to the plot. The gap between anchor and label is fixed at 2 logical pixels.
+- Only points whose index is within both the series data and bound X axis, whose value is finite non-null, and that fall in the current visible window of that X axis get labels. When a series is hidden by the legend (visibility factor ≤ 0.001) neither `formatter` nor `builder` is called and nothing is drawn.
+- `showSymbol: false` does not affect label visibility; zero-value bar items draw no bar body but still show `"0"` above the zero baseline when labels are enabled.
+- During entry / data-change / visibility animations `ChartLabelData.value` is always the final target value while label positions follow the animated geometry.
+- **Widget label limits**: they are rendered by a Flutter Widget overlay above all Canvas content, so they are never covered by higher-`zIndex` Canvas shapes or text; they do not participate in `hideOverlap`, are not interactive (tap / drag / long-press pass through) and call `builder` once per visible label item per build or animation tick (builders must be idempotent). They are always clipped to the plot and positioned inside `plotRect` using their actual laid-out size. The Widget label layer sits below the Tooltip layer.
+- With `hideOverlap` enabled, Canvas text labels that enabled it are kept greedily "topmost first" (`zIndex` descending → declaration index descending → data index descending): a label whose rect has positive-area overlap with already kept labels is hidden. Labels that did not enable `hideOverlap` are always kept and are not obstacles in this check.
 
 ### LegendOption
 
-| 字段 | 类型 | 默认 | 说明 |
+| Field | Type | Default | Description |
 |---|---|---|---|
-| `show` | `bool` | `true` | 是否显示图例 |
-| `spacing` | `double` | `16` | 图例项水平间距 |
-| `iconShape` | `LegendIconShape` | `circle` | 图形类型：`circle` / `square` / `triangle` / `diamond` |
-| `iconSize` | `double` | `10` | 图形边长 |
-| `iconBuilder` | `Widget Function(Color color, double size)?` | `null` | 自定义图形，优先于 `iconShape` |
+| `show` | `bool` | `true` | Show the legend |
+| `spacing` | `double` | `16` | Horizontal spacing between items |
+| `iconShape` | `LegendIconShape` | `circle` | `circle` / `square` / `triangle` / `diamond`; legend only, never affects line data points |
+| `iconSize` | `double` | `10` | Icon side length |
+| `iconBuilder` | `ChartLegendIconBuilder?` | `null` | Custom legend icon, takes priority over `iconShape`; not reused for data points |
 
 ```dart
 LegendOption(
   iconShape: LegendIconShape.triangle,
   iconSize: 12,
-  // 完全自定义（优先级最高）
+  // fully custom (highest priority)
   iconBuilder: (Color color, double size) =>
       Icon(Icons.bar_chart_rounded, size: size, color: color),
 );
 ```
 
-系列可用 `legendIconShape: LegendIconShape.diamond` 或 `legendIconBuilder: ...` 单独覆盖；隐藏系列时图标与文字自动使用弱化色。
+Series can override with `legendIconShape: LegendIconShape.diamond` or `legendIconBuilder: ...`; hidden series use a muted color for icon and text. The default circular line data point and legend shapes are independent — use `LineSeriesOption.symbolShape` to change data point shapes.
 
 ### TooltipOption
 
-| 字段 | 类型 | 默认 | 说明 |
+| Field | Type | Default | Description |
 |---|---|---|---|
-| `show` | `bool` | `true` | 关闭后点击/拖动不再触发十字线与 Tooltip |
-| `builder` | `Widget Function(BuildContext, ChartTooltipData)?` | `null` | 自定义整个 Tooltip 内容；不传使用内置卡片 |
+| `show` | `bool` | `true` | When off, taps/drags no longer trigger crosshair or Tooltip; re-enabling does not restore the previous selection |
+| `builder` | `Widget Function(BuildContext, ChartTooltipData)?` | `null` | Custom Tooltip content; null uses the built-in card |
 
-`ChartTooltipData`：
+`ChartTooltipData`:
 
-- `index`：命中的类目索引
-- `category`：命中的类目文本
-- `items`：`List<ChartTooltipItem>`，已跳过空值与隐藏系列
-
-`ChartTooltipItem`：`seriesIndex`、`series`（原始 `SeriesOption`，可判断类型/读取自定义字段）、`name`、`value`（原始 `num`）、`color`、`formattedValue`（已按 `yAxis.formatter` 格式化）。
+- `groups`: `List<ChartTooltipGroup>`, ordered by `xAxisIndex` ascending; only X axes with at least one visible data item are present.
+- `ChartTooltipGroup`: `xAxisIndex`, `index` (hit category index on that axis), `category` (that axis's category text), `items` (`List<ChartTooltipItem>` containing only series whose `xAxisIndex` equals this axis, not hidden by the legend, and with a finite non-null value at `index`, in declaration order).
+- `ChartTooltipItem`: `seriesIndex`, `series` (original `SeriesOption`), `name`, `value` (raw `num`), `color`, `formattedValue` (formatted with the bound Y axis's `formatter ?? formatAxisNumber`).
 
 ```dart
 TooltipOption(
@@ -241,12 +339,14 @@ TooltipOption(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(data.category, style: TextStyle(color: scheme.onInverseSurface, fontSize: 11)),
-            for (final ChartTooltipItem item in data.items)
-              Text(
-                '${item.name}: ${item.formattedValue}',
-                style: TextStyle(color: scheme.onInverseSurface),
-              ),
+            for (final ChartTooltipGroup group in data.groups) ...[
+              Text(group.category, style: TextStyle(color: scheme.onInverseSurface, fontSize: 11)),
+              for (final ChartTooltipItem item in group.items)
+                Text(
+                  '${item.name}: ${item.formattedValue}',
+                  style: TextStyle(color: scheme.onInverseSurface),
+                ),
+            ],
           ],
         ),
       ),
@@ -255,30 +355,30 @@ TooltipOption(
 )
 ```
 
-自定义 Tooltip 的背景、圆角、排版全部由 builder 负责；定位统一由组件处理（锚定十字线，自动避让四边）。
+The builder owns background, radius and layout; positioning is handled by the chart (anchored to the category center of the first emitted group's X axis and the vertical center of the plot, kept inside the four canvas edges). On a single axis `data.groups.single` is the only group.
 
 ### DataZoomOption
 
-| 字段 | 类型 | 默认 | 说明 |
+| Field | Type | Default | Description |
 |---|---|---|---|
-| `start` / `end` | `double` | `0` / `1` | 可见窗口，0..1 归一化；需 `end > start`，非法时回退全量 |
-| `showSlider` | `bool` | `true` | 是否显示底部滑块（关闭后仍可拖动绘图区平移） |
-| `height` | `double` | `22` | 滑块区域高度 |
-| `trackHeight` | `double` | `4` | 轨道高度 |
-| `trackRadius` | `double` | `2` | 轨道圆角 |
-| `trackColor` | `Color?` | 主题 `surfaceContainerHighest` | 轨道颜色 |
-| `windowRadius` | `double` | `8` | 选中窗口圆角 |
-| `selectedColor` | `Color?` | 主题 `primary` 28% 透明 | 选中窗口填充色 |
-| `borderColor` | `Color?` | 主题 `primary` 70% 透明 | 选中窗口边框色 |
-| `borderWidth` | `double` | `1` | 边框宽度；`0` 不画边框 |
-| `padding` | `EdgeInsets` | `EdgeInsets.only(top: 6)` | 滑块外边距 |
-| `sliderBuilder` | `Widget Function(BuildContext, ChartDataZoomSliderData)?` | `null` | 完全自定义滑块；非空时忽略上面的内置样式字段 |
+| `start` / `end` | `double` | `0` / `1` | Visible window, normalized to 0..1; needs `end > start` (non-finite values fall back first, then values are clamped, then reversed/equal windows fall back to the full range) |
+| `showSlider` | `bool` | `true` | Show the bottom slider (dragging the plot still pans when hidden) |
+| `height` | `double` | `22` | Slider area height |
+| `trackHeight` | `double` | `4` | Track height |
+| `trackRadius` | `double` | `2` | Track corner radius |
+| `trackColor` | `Color?` | theme `surfaceContainerHighest` | Track color |
+| `windowRadius` | `double` | `8` | Selected window corner radius |
+| `selectedColor` | `Color?` | theme `primary` at 28% opacity | Selected window fill |
+| `borderColor` | `Color?` | theme `primary` at 70% opacity | Selected window border color |
+| `borderWidth` | `double` | `1` | Border width; `0` draws no border |
+| `padding` | `EdgeInsets` | `EdgeInsets.only(top: 6)` | Slider padding |
+| `sliderBuilder` | `Widget Function(BuildContext, ChartDataZoomSliderData)?` | `null` | Fully custom slider; when set, the built-in style fields above are ignored |
 
-样式示例：
+Styling example:
 
 ```dart
 const DataZoomOption(
-  end: 7 / 12, // 12 个类目里显示 7 个
+  end: 7 / 12, // show 7 of 12 categories
   height: 24,
   trackHeight: 6,
   trackRadius: 3,
@@ -289,15 +389,15 @@ const DataZoomOption(
 );
 ```
 
-自定义滑块 builder：
+Custom slider builder:
 
 ```dart
 DataZoomOption(
   end: 7 / 12,
   sliderBuilder: (BuildContext context, ChartDataZoomSliderData data) {
-    // data.start / data.end：当前窗口 0..1
-    // data.panByFraction(dx / 轨道宽度)：向右为正，内部自动钳制
-    // data.jumpTo(tapX / 轨道宽度)：窗口中心跳到该比例
+    // data.start / data.end: current window, 0..1
+    // data.panByFraction(dx / trackWidth): right is positive, clamped internally
+    // data.jumpTo(tapX / trackWidth): jump the window center to that fraction
     return MyZoomSlider(
       start: data.start,
       end: data.end,
@@ -308,60 +408,63 @@ DataZoomOption(
 );
 ```
 
-行为说明：
+Behavior:
 
-- 窗口用连续坐标描述，平移时类目位置连续移动；边界类目被 `clipRect` 裁剪。
-- **只绘制可见窗口内的数据**：柱状只遍历可见类目；折线/面积只取可见点（为衔接边缘最多多读 1 个相邻锚点，且被裁剪不可见）；X 轴标签只测可见类目。
-- 平移时 **Y 轴刻度保持按全量数据计算**，不会随窗口跳动。
-- 平移/点击均自动钳制在 `0..1` 内，拖到两端会停在首/尾窗口。
+- The window uses continuous coordinates so category positions move smoothly while panning; boundary categories are clipped with `clipRect`.
+- **Only data in the visible window is drawn**: each series walks its bound X axis's window; lines / areas take visible points only (at most one extra neighbor per side for continuity, clipped away); empty-category axes use zero sentinels and never divide by zero.
+- All X axes share the same `[start, end]` ratio, converted to each axis's category count.
+- While panning, every Y axis keeps its ticks computed from its full bound data and does not jump with the window.
+- Panning and track taps are clamped to `0..1`; active category indices are not cleared by panning, but crosshairs and Tooltips outside the current window are hidden and reappear when panned back into view.
 
 ### ChartView
 
-| 参数 | 类型 | 默认 | 说明 |
+| Parameter | Type | Default | Description |
 |---|---|---|---|
-| `option` | `ChartOption` | 必填 | 图表配置 |
-| `height` | `double` | `240` | 总高度（含图例与滑块） |
-| `width` | `double?` | `null`（撑满父容器） | 宽度 |
-| `animationDuration` | `Duration` | `450ms` | 入场/数据切换动画；`Duration.zero` 关闭 |
-| `legendAnimationDuration` | `Duration` | `250ms` | 图例显隐动画；`Duration.zero` 关闭 |
-| `emptyBuilder` | `WidgetBuilder?` | `null`（显示“暂无数据”） | 无数据占位 |
+| `option` | `ChartOption` | required | Chart configuration |
+| `height` | `double` | `240` | Total height (including legend and slider) |
+| `width` | `double?` | `null` (fills parent) | Width |
+| `animationDuration` | `Duration` | `450ms` | Entry / data-change animation; `Duration.zero` disables |
+| `legendAnimationDuration` | `Duration` | `250ms` | Legend visibility animation; `Duration.zero` disables |
+| `emptyBuilder` | `WidgetBuilder?` | `null` (`暂无数据`) | Empty-state widget (checked only after validation passes) |
 
-动画说明：
+Animation notes:
 
-- **入场**：所有系列数值从 0 生长到目标值（柱体从基线长出、折线从底部升起）。
-- **数据切换**：按旧值 → 新值逐点插值（`easeOutCubic`）；旧数据缺失的位置从 0 开始。
-- **图例显隐**：柱状系列从 0 基线伸缩 + 整体淡入淡出；折线/面积/数据点淡入淡出。
-- 动画由 `AnimationController` 驱动 `CustomPainter` 重绘（`repaint` Listenable），不会重建 Widget 树。
+- **Entry**: all values grow from 0 to their target (bars from the baseline, lines rising from the bottom).
+- **Data change**: point-by-point interpolation from old to new values (`easeOutCubic`); positions without old data start from 0.
+- **Legend toggle**: bars stretch from the zero baseline and fade; lines / areas / symbols fade.
+- **Repaint model**: pure Canvas graphics and Canvas text labels are animated by `AnimationController` driving `CustomPainter` repaint (`repaint` Listenable) without rebuilding the Widget tree. When Widget data labels are configured (`label.show == true && label.builder != null`), the internal `WidgetLabelLayer` listens to the same `repaint` Listenable and rebuilds / repositions labels on every animation tick (values stay final). The layer's mount condition is this structural check only and ignores visibility factors, so labels reappear after a legend hide/show cycle.
 
 ---
 
-## 高级示例
+## Advanced Examples
 
-### 组合图 + dataZoom + 图例图形 + Tooltip 自定义
+### Combination chart + dataZoom + legend icons + custom Tooltip
 
 ```dart
 ChartView(
   height: 320,
   option: ChartOption(
-    xAxis: const CategoryAxisOption(data: ['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8月']),
-    yAxis: const ValueAxisOption(name: '销售额（万元）'),
+    xAxes: const [CategoryAxisOption(data: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug'])],
+    yAxes: const [ValueAxisOption(name: 'Sales (10k)')],
     dataZoom: const DataZoomOption(end: 0.75),
     legend: const LegendOption(iconShape: LegendIconShape.circle),
-    tooltip: TooltipOption(builder: (context, data) => MyTooltip(data)),
+    tooltip: TooltipOption(
+      builder: (BuildContext context, ChartTooltipData data) => MyTooltip(data),
+    ),
     series: [
       LineSeriesOption(
-        name: '本年销售额',
+        name: 'This year',
         data: const [128, 142, 135, 168, 172, 190, 205, 188],
         smooth: true,
         area: true,
       ),
       const LineSeriesOption(
-        name: '去年同期',
+        name: 'Last year',
         data: [110, 118, 126, 140, 138, 152, 160, 158],
         legendIconShape: LegendIconShape.diamond,
       ),
       const BarSeriesOption(
-        name: '月度目标',
+        name: 'Target',
         data: [180, 180, 180, 190, 190, 200, 200, 210],
         legendIconShape: LegendIconShape.square,
       ),
@@ -370,126 +473,229 @@ ChartView(
 )
 ```
 
-### 自定义空态 / 关闭动画
+### Dual Y axes + dual X axes
+
+```dart
+ChartOption(
+  xAxes: const [
+    CategoryAxisOption(data: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun']),
+    CategoryAxisOption(
+      data: ['Q1', 'Q2'],
+      position: XAxisPosition.top,
+    ),
+  ],
+  yAxes: const [
+    ValueAxisOption(name: 'Sales (10k)'),
+    ValueAxisOption(
+      name: 'Margin (%)',
+      formatter: _percentFormatter,
+      splitLine: SplitLineOption(show: false),
+    ),
+  ],
+  series: const [
+    LineSeriesOption(name: 'Monthly sales', data: [120, 140, 135, 160, 180, 170]),
+    LineSeriesOption(
+      name: 'Margin',
+      data: [12.5, 14.0, 13.2, 15.1, 14.8, 15.5],
+      yAxisIndex: 1,
+    ),
+    BarSeriesOption(
+      name: 'Quarterly sales',
+      data: [300, 380],
+      xAxisIndex: 1,
+      color: Color(0x335470C6),
+    ),
+  ],
+)
+```
+
+### Data labels (text formatter + Widget builder)
+
+```dart
+ChartOption(
+  xAxes: const [CategoryAxisOption(data: ['Jan', 'Feb', 'Mar'])],
+  series: [
+    LineSeriesOption(
+      name: 'Sales',
+      data: const [120, 132, 101],
+      label: LabelOption(
+        show: true,
+        position: LabelPosition.top,
+        formatter: (ChartLabelData data) => '${data.value}',
+        hideOverlap: true,
+      ),
+    ),
+    BarSeriesOption(
+      name: 'Orders',
+      data: const [80, 110, 100],
+      label: LabelOption(
+        show: true,
+        builder: (BuildContext context, ChartLabelData data) => Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.shopping_cart_outlined, size: 10),
+            const SizedBox(width: 2),
+            Text('${data.value}', style: const TextStyle(fontSize: 10)),
+          ],
+        ),
+      ),
+    ),
+  ],
+)
+```
+
+### Custom empty state / disable animations
 
 ```dart
 ChartView(
   height: 240,
   animationDuration: Duration.zero,
   legendAnimationDuration: Duration.zero,
-  emptyBuilder: (context) => const Center(child: Text('暂无数据')),
+  emptyBuilder: (context) => const Center(child: Text('No data')),
   option: option,
 )
 ```
 
 ---
 
-## 颜色与主题
+## Colors and Theming
 
-- 系列默认色：`kDefaultSeriesColors`（ECharts 九色：`#5470C6`、`#91CC75`、`#FAC858`、`#EE6666`、`#73C0DE`、`#3BA272`、`#FC8452`、`#9A60B4`、`#EA7CCC`），也可在每个系列上指定 `color`。
-- 默认跟随 `Theme`：
-  - 轴文字：`textTheme.labelSmall` + `colorScheme.onSurfaceVariant`（可被 `ChartOption.axisLabelStyle` 覆盖/合并）
-  - 网格线：`colorScheme.outlineVariant`（可用 `ChartOption.gridColor` 覆盖）
-  - Tooltip 卡片：`surface` 背景 + `outlineVariant` 边框 + `onSurface` / `onSurfaceVariant` 文字
-  - dataZoom 滑块：`surfaceContainerHighest` 轨道、`primary` 半透明选中窗口
-  - 十字线：`colorScheme.outline`；高亮点描边取 `surface`
+- Default series colors: `kDefaultSeriesColors` (ECharts nine colors: `#5470C6`, `#91CC75`, `#FAC858`, `#EE6666`, `#73C0DE`, `#3BA272`, `#FC8452`, `#9A60B4`, `#EA7CCC`); every series can also set `color`.
+- Theme-following defaults:
+  - Axis text: `textTheme.labelSmall` + `colorScheme.onSurfaceVariant` (overridden/merged by `ChartOption.axisLabelStyle`)
+  - Grid lines: `colorScheme.outlineVariant` (overridden by `ChartOption.gridColor`); all Y axes share that color, each toggled by its own `splitLine.show`
+  - Tooltip card: `surface` background + `outlineVariant` border + `onSurface` / `onSurfaceVariant` text
+  - dataZoom slider: `surfaceContainerHighest` track, semi-transparent `primary` selected window
+  - Crosshair: `colorScheme.outline`; highlight dot outline uses `surface`
+  - Canvas text labels: base style `textTheme.labelSmall` (fallback `TextStyle(fontSize: 11, height: 1.2)`), color follows the series by default and can be overridden by `LabelOption.color / fontSize / fontWeight`; Widget labels are fully styled by the builder
+- Data labels respect `TextScaler` and `TextDirection` like axis text (single line, no wrapping).
 
-`ChartOption` 本身不依赖 `BuildContext`，可在任意位置构造与单测。
+`ChartOption` itself does not depend on `BuildContext`; it can be constructed and unit-tested anywhere.
 
 ---
 
-## 导出 API 一览
+## Exported API Reference
 
 ```dart
-// 配置模型
-ChartOption, CategoryAxisOption, ValueAxisOption, SeriesOption,
-LineSeriesOption, BarSeriesOption, LegendOption, LegendIconShape, LegendIconBuilder,
-TooltipOption, ChartTooltipBuilder, ChartTooltipData, ChartTooltipItem,
+// Configuration models
+ChartOption, CategoryAxisOption, ValueAxisOption, XAxisPosition, YAxisPosition,
+SplitLineOption, SeriesOption, LineSeriesOption, BarSeriesOption,
+LegendOption, LegendIconShape, ChartLegendIconBuilder,
+LabelOption, LabelPosition, ChartLabelData, ChartLabelFormatter, ChartLabelBuilder,
+TooltipOption, ChartTooltipBuilder, ChartTooltipData, ChartTooltipGroup, ChartTooltipItem,
 DataZoomOption, ChartDataZoomSliderBuilder, ChartDataZoomSliderData
 
-// 组件与图形
+// Widgets and painting
 ChartView, ChartLegendIcon, LegendIconPainter, ChartPainter, ChartLayout,
-computeChartLayout, YAxisLabelLayout, XAxisLabelLayout
+XAxisLayout, YAxisLayout, computeChartLayout, validateChartOption,
+YAxisLabelLayout, XAxisLabelLayout
 
-// 算法与工具
+// Algorithms, constants and utilities
 ValueAxisTicks, buildValueAxisTicks, formatAxisNumber, BandScale, LinearScale,
-kDefaultSeriesColors
+kDefaultSeriesColors, chartYLabelGap, chartXLabelGap, chartAxisNameGap
 ```
 
-包内每个公开类与字段都有中文 dartdoc 注释，IDE 悬停即可看到；需要网页版 API 手册可在仓库根目录执行 `dart doc`。
+> Internal modules such as `label_geometry.dart`, `series_order.dart` and `label_layer.dart` are not exported from `lib/fl_device_charts.dart` and are not public API.
+
+Every public class and field has Chinese dartdoc comments visible on hover in your IDE; run `dart doc` at the repository root for a web API reference.
 
 ---
 
-## 已知限制（首期范围外）
+## Known Limitations
 
-- 图表类型：仅折线 / 柱状 / 组合；不含饼图、雷达、散点、K 线等。
-- 不支持堆叠柱、堆叠面积、双 Y 轴、`markLine` / `markPoint`。
-- 无系列点击事件回调（`onTap` 等）与图片导出。
-- 入场动画为“数值从 0 生长”，不是从左到右描线。
-- dataZoom 仅支持**平移**窗口，不支持双指缩放/拖手柄改窗口宽度（窗口范围由 `start` / `end` 决定）；Y 轴不随窗口重算。
-- X 轴标签会自动抽稀，但**不做省略号截断**（超长标签会被钳制在画布内）。
-- 自定义 Tooltip 定位锚点是（命中类目中心 X，绘图区中心 Y），不跟随手指 Y 坐标。
-- 性能建议：点数很多时设 `showSymbol: false`；柱状类目很多时配合 `dataZoom` 限制可见范围；每个 `ChartView` 已内置 `RepaintBoundary`，大屏多图可直接并列放置。
+- Chart types: line / bar / combination only — no pie, radar, scatter, candlestick, etc.
+- No stacked bars, stacked areas, `markLine` or `markPoint`.
+- Axis count: at most 2 X axes (bottom / top) and 2 Y axes (left / right); no further axes, axis `offset` or X axis names; conflicting positions throw `ArgumentError`.
+- The two Y axes are not forced to align ticks: each value axis draws its own `splitLine` (can be turned off per axis), with no automatic grid alignment.
+- The two X axes are independent category axes: when their category counts differ, data points do not align; there is no shared-position dual-label axis mode.
+- No series tap callbacks (`onTap` etc.) and no image export.
+- The entry animation grows values from 0; it is not a left-to-right line tracing animation.
+- dataZoom only **pans** the window; pinch zoom / dragging window handles to resize are not supported (the window is defined by `start` / `end`); Y ranges do not recompute with the window; all X axes share one window ratio.
+- X axis labels are thinned automatically but never truncated with an ellipsis (long labels are clamped inside the canvas).
+- Custom Tooltip anchor is (category center X of the first emitted group's X axis, vertical center of the plot), not the finger Y coordinate.
+- Data labels are off by default; default text is the raw value string; `hideOverlap` defaults to off and handles Canvas plain-text labels only; there is no pixel-measured Widget label overlap hiding.
+- **Widget label limits**: always rendered above all Canvas content (including higher-`zIndex` shapes and text) and never occluded by them; do not participate in `hideOverlap`; not interactive; rebuilt and repositioned on every animation tick; `builder` may be called many times and must be idempotent.
+- Line symbols support only the four built-in shapes `circle` / `square` / `triangle` / `diamond`; the legend `iconBuilder` is for custom legend icons only and is not reused for data points.
+- Performance tips: set `showSymbol: false` for many points; pair many bar categories with `dataZoom` to limit the visible window; every `ChartView` already contains a `RepaintBoundary` so dashboards can place many charts side by side; many Widget labels add per-frame build cost — enable selectively or use Canvas text labels instead.
 
 ---
 
-## 常见问题排查
+## Troubleshooting
 
-| 现象 | 原因与处理 |
+| Symptom | Cause and fix |
 |---|---|
-| 图表不显示 / 报高度无界错误 | `ChartView` 未给定高度：传 `height` 或放在有界高度容器中 |
-| 改了数据但画面没变 | 传入了被原地修改的旧 `ChartOption` / 旧 `List`；请构造新的 `ChartOption` 实例 |
-| 数据变了但没播动画 | 新旧数据逐点完全相等；或 `animationDuration` 设为 `Duration.zero` |
-| 想关闭入场动画 | `animationDuration: Duration.zero`；只想关闭图例动画设 `legendAnimationDuration: Duration.zero` |
-| dataZoom 拖不动 | 检查 `dataZoom != null` 且 `end - start < 1`；`end == start` 等非法范围会回退为全量窗口 |
-| 图例项太多挤在一起 | 图例使用 `Wrap` 自动换行；可调小 `LegendOption.spacing` / `iconSize` 或设置 `show: false` |
+| Chart missing / unbounded height error | `ChartView` has no bounded height: pass `height` or put it in a height-bounded container |
+| `ArgumentError` (axis count / position conflict / axis index out of range) | Check `xAxes` / `yAxes` each contain 1–2 axes, both axes do not resolve to the same side, and series `xAxisIndex` / `yAxisIndex` are within range; validation runs even with empty data |
+| Dual Y grid lines look cluttered | Both value axes draw their own `splitLine` by default: set `splitLine: SplitLineOption(show: false)` on the secondary axis |
+| Dual X axes do not align | Expected for independent category axes; to share one category index, bind the series to the same X axis |
+| Data changed but the chart stayed the same | You mutated an existing `ChartOption` / list in place; construct a new `ChartOption` instance |
+| Data changed but no animation played | Old and new values are identical point by point, or `animationDuration` is `Duration.zero` |
+| Disable entry animation | `animationDuration: Duration.zero`; for legend animation only use `legendAnimationDuration: Duration.zero` |
+| Data labels do not show | `label.show` defaults to false; check `show: true`, finite non-null value, index within data and bound X axis categories and the current dataZoom window, series not hidden by legend, and `formatter` not returning an empty string; `builder` takes priority over `formatter` |
+| Widget labels block the Tooltip or gestures | The Widget label layer is wrapped in `IgnorePointer` and does not intercept gestures; the Tooltip layer always sits above Widget labels. If label content is large, make the Widget smaller |
+| Legend shape changed but line points did not | Expected: `legendIconShape` / `iconShape` only control the legend; points use `symbolShape`, which defaults to circle |
+| A zero-value bar has no bar body but shows a "0" label | Expected: the bar body is skipped; with labels enabled a zero value shows `"0"` at the zero baseline |
+| dataZoom will not drag | Check `dataZoom != null` and `end - start < 1`; `end == start` and other invalid ranges fall back to the full window |
+| Too many legend items crowd together | The legend uses `Wrap`; reduce `LegendOption.spacing` / `iconSize` or set `show: false` |
 
 ---
 
-## 开发与验证
+## Development and Verification
 
 ```bash
-flutter pub get             # 若本机镜像源受限，改用 flutter pub get --offline
-flutter analyze             # 期望：No issues found!
-flutter test                # 27 项测试：算法 + 布局窗口 + 动画 + dataZoom + 图例 + Tooltip
+flutter pub get             # use flutter pub get --offline if your mirror is restricted
+flutter analyze             # expected: No issues found!
+flutter test                # currently 80 tests: algorithms, layout, dual axes, labels, symbols, zIndex, interaction
 
 cd example
 flutter pub get
 flutter analyze
-flutter test                # example 冒烟测试：渲染、图例切换、主题切换
+flutter test                # example smoke test: 6 charts render, legend toggle, theme toggle
 ```
 
-`example/` 是可直接运行的示例工程（如 `flutter run -d chrome` / `flutter run -d windows`），包含：
+`example/` is a runnable demo project (`flutter run -d chrome` / `flutter run -d windows`) containing:
 
-- 折线 + 柱状组合图（入场 / 切换动画、dataZoom 平移与自定义滑块样式、图例图形、默认 Tooltip）
-- 正负柱状图（自定义图例图标、自定义 Tooltip）
-- 浅色 / 深色主题切换与随机刷新数据（触发数据切换动画）
+- Line + bar combination (animations, dataZoom, legend icons, default Tooltip, smooth curve)
+- Positive / negative bars (custom legend icon, custom Tooltip)
+- Dual Y axes + dual X axes (left/right value axes, independent category axes, grouped Tooltip)
+- Data labels (text `formatter` + Widget `builder` with icon, positions, `hideOverlap`)
+- Line point shapes (`symbolShape`, four built-in shapes, independent from legend)
+- Series layering (`zIndex`, legend and Tooltip order unchanged)
 
-README 顶部截图由 `example` 页面渲染生成（`doc/images/overview.png`、`overview_dark.png`）。
+The README screenshots at the top are rendered from `example` (`doc/images/overview.png`, `overview_dark.png`).
 
-GitHub Actions 已配置 CI（`.github/workflows/ci.yml`）：push / PR 时自动执行包与 example 的 `flutter analyze` 与 `flutter test`。
+GitHub Actions CI (`.github/workflows/ci.yml`) runs `flutter analyze` and `flutter test` for both the package and `example` on every push / pull request, pinned to Flutter `3.38.2`.
 
-## 仓库结构
+## Repository Layout
 
-```
+```text
 fl_device_charts/
 ├── lib/
-│   ├── fl_device_charts.dart                 # 唯一对外 barrel，业务只 import 这个
+│   ├── fl_device_charts.dart                 # single public barrel; apps import only this
 │   └── src/
-│       ├── model/chart_option.dart    # 配置模型（ChartOption / 系列 / 轴 / 图例 / Tooltip / dataZoom）
-│       ├── core/nice_ticks.dart       # 漂亮刻度 + 数值格式化
-│       ├── core/scale.dart            # BandScale / LinearScale 数学工具
-│       ├── render/chart_layout.dart   # computeChartLayout：两遍布局 + 窗口/可见索引 + 标签抽稀
-│       ├── render/chart_painter.dart  # ChartPainter：网格 / 轴 / 系列 / 十字线 / 动画插值
-│       ├── render/legend_icon.dart    # ChartLegendIcon + LegendIconPainter
-│       └── widget/chart_view.dart     # ChartView：图例、手势、Tooltip、滑块、动画控制器
-├── test/                              # 单元测试 + widget 测试
-├── example/                           # 可运行示例工程
-├── doc/images/                        # README 截图
-├── .github/workflows/ci.yml           # GitHub Actions CI
-├── CHANGELOG.md
-├── LICENSE                            # MIT
-├── README.md
+│       ├── model/chart_option.dart           # configuration models (ChartOption / series / axes / legend / labels / Tooltip / dataZoom)
+│       ├── model/chart_validation.dart       # validateChartOption + axis position resolution
+│       ├── core/nice_ticks.dart              # nice ticks + number formatting
+│       ├── core/scale.dart                   # BandScale / LinearScale utilities
+│       ├── render/chart_layout.dart          # computeChartLayout: shared plotRect + per-axis X/Y layouts and windows
+│       ├── render/zoom_window.dart           # internal: shared dataZoom normalization used by layout and ChartView (not exported)
+│       ├── render/label_geometry.dart        # internal: animation interpolation / label geometry / bar rect / hideOverlap (not exported)
+│       ├── render/label_assembly.dart        # internal: shared visible-label item assembly for Canvas text and Widget labels (not exported)
+│       ├── render/series_order.dart          # internal: stable zIndex sorter + bar slot layout (not exported)
+│       ├── render/shape_geometry.dart        # internal: shared built-in shape painter for legend icons and line symbols (not exported)
+│       ├── render/chart_painter.dart         # ChartPainter: grid / axes / series / bars / Canvas labels / crosshair
+│       ├── render/legend_icon.dart           # ChartLegendIcon + LegendIconPainter
+│       ├── widget/chart_view.dart            # ChartView: legend, gestures, Tooltip, slider, animation controllers, Widget label orchestration
+│       └── widget/label_layer.dart           # internal: WidgetLabelLayer (not exported)
+├── test/                                     # unit + widget tests
+├── example/                                  # runnable example app
+├── doc/images/                               # README screenshots
+├── docs/superpowers/specs/                   # design and specification documents
+├── .github/workflows/ci.yml                  # GitHub Actions CI
+├── CHANGELOG.md / CHANGELOG.zh-CN.md         # English / Chinese changelog
+├── README.md / README.zh-CN.md               # English / Chinese README
+├── AGENTS.md
+├── LICENSE                                   # MIT
 ├── analysis_options.yaml
 └── pubspec.yaml
 ```
