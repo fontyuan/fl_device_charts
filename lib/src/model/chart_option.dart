@@ -336,6 +336,7 @@ class LegendOption {
     this.iconBuilder,
   });
 
+  /// 是否显示图例，默认显示。
   final bool show;
 
   /// 图例项之间的水平间距。

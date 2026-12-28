@@ -37,7 +37,10 @@ class BandScale {
 class LinearScale {
   const LinearScale({required this.min, required this.max});
 
+  /// 数值范围下界。
   final double min;
+
+  /// 数值范围上界。
   final double max;
 
   /// 数值归一化；范围非法时返回 0.5，结果钳制在 `[0, 1]`。

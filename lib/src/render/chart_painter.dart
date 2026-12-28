@@ -38,18 +38,29 @@ class ChartPainter extends CustomPainter {
     super.repaint,
   });
 
+  /// 当前图表配置。
   final ChartOption option;
+
+  /// 由 [computeChartLayout] 计算得到的布局。
   final ChartLayout layout;
+
+  /// 坐标轴文字样式（与主题合并后的结果）。
   final TextStyle labelStyle;
 
   /// 数据标签的基底文字样式（主题 textTheme.labelSmall 的回退值），与轴标签样式独立。
   final TextStyle dataLabelBaseStyle;
+  /// 横向网格线颜色。
   final Color gridColor;
+
+  /// 十字线颜色。
   final Color crosshairColor;
 
   /// 十字线高亮点的描边色（取主题 surface，避免硬编码白色）。
   final Color surfaceColor;
+  /// 系统字体缩放。
   final TextScaler textScaler;
+
+  /// 文字方向（支持 RTL）。
   final TextDirection textDirection;
 
   /// 每条 X 轴的激活类目索引，按 xAxisIndex 排列；缺失项或 null 视为无激活。

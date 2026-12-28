@@ -43,7 +43,10 @@ class ChartLegendIcon extends StatelessWidget {
 class LegendIconPainter extends CustomPainter {
   const LegendIconPainter({required this.shape, required this.color});
 
+  /// 要绘制的内置图形类型。
   final LegendIconShape shape;
+
+  /// 图形填充颜色。
   final Color color;
 
   @override

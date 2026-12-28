@@ -1,40 +1,81 @@
 # Changelog
 
+English | [简体中文](CHANGELOG.zh-CN.md)
+
+## 0.2.0
+
+### Added
+
+- Dual Y axes and dual X axes: `XAxisPosition` (`bottom` / `top`), `YAxisPosition` (`left` / `right`), `SplitLineOption` (`show = true`), top-level `validateChartOption(ChartOption)` validator
+- Public layout objects: `XAxisLayout` (one X axis layout with `xOf` / `indexAtX` etc.), `YAxisLayout` (one Y axis layout with `yOf`)
+- `ChartTooltipGroup` (`xAxisIndex` / `index` / `category` / `items`) as the element type of `ChartTooltipData.groups`
+- New optional axis fields: `CategoryAxisOption.position`, `ValueAxisOption.position`, `ValueAxisOption.splitLine` (defaults to `SplitLineOption()`, value Y axes only)
+- New optional series fields: `SeriesOption.xAxisIndex`, `SeriesOption.yAxisIndex` (default `0`)
+- Data labels: `LabelOption` (`show` defaults to `false`, `position`, `formatter`, `builder`, `hideOverlap`, `color`, `fontSize`, `fontWeight`), `LabelPosition` (`auto` / `top` / `inside` / `bottom` / `left` / `right`), `ChartLabelData`, `ChartLabelFormatter`, `ChartLabelBuilder`; `SeriesOption.label` is off by default
+  - Canvas plain-text labels: default text is the raw value string, customizable with `formatter`; six positions, edge shifting and `hideOverlap` (off by default; greedy priority `zIndex` descending → declaration index descending → data index descending)
+  - Widget labels: `builder` takes priority over `formatter` and may return any custom Widget such as text + icon; positioned by actual laid-out size, clipped to the plot, and pointer-transparent
+- Line point shapes: `LineSeriesOption.symbolShape` (`circle` / `square` / `triangle` / `diamond`; `null` always means circle and never follows legend shapes)
+- Series layering: `SeriesOption.zIndex` (default `0`; larger draws later and on top; affects painting order only)
+- Example app gains dual-axis, data-label, point-shape and layering demos; bilingual English / Chinese README and changelog
+
+### Changed
+
+The following are breaking changes and their migrations:
+
+- **`ChartOption.xAxis`, `ChartOption.yAxis`**: removed in favor of `required List<CategoryAxisOption> xAxes` and `List<ValueAxisOption> yAxes` (1–2 axes each; invalid input throws `ArgumentError`). Migration: `xAxis: CategoryAxisOption(...)` → `xAxes: const [CategoryAxisOption(...)]`; `yAxis: ValueAxisOption(...)` → `yAxes: const [ValueAxisOption(...)]` (the default is already one `ValueAxisOption()`, so it may be omitted). Series bind axes with `xAxisIndex` / `yAxisIndex`; axes choose sides with `position` (index 0 defaults to bottom / left, index 1 to top / right)
+- **`ChartTooltipData`**: removed `index`, `category`, `items` in favor of `required List<ChartTooltipGroup> groups` (ascending `xAxisIndex`; each group contains only visible series whose `series.xAxisIndex` equals that axis). Migration: in a custom `TooltipOption.builder`, replace `data.category` / `data.items` with `data.groups.single.category` / `data.groups.single.items` for one axis, or iterate `data.groups` with two axes
+- **`ChartLayout`, `computeChartLayout`**: public structure restructured; the old constructor and `ticks`, `yLabels`, `xLabels`, `totalCount`, `firstIndex`, `lastIndex`, `bandStep`, `windowStart`, `windowSpan`, `visibleCount`, `isVisible`, `xOfIndex(int index)`, `yForValue(double value)` and `indexAtX(double dx)` are removed; added `List<XAxisLayout> xAxes`, `List<YAxisLayout> yAxes` and forwarding methods `xOf(xAxisIndex, dataIndex)`, `indexAtX(xAxisIndex, dx)`, `yOf(yAxisIndex, value)`. Migration: `xOfIndex(i)` → `xOf(xAxisIndex, i)` (or `layout.xAxes[xAxisIndex].xOf(i)`); `yForValue(v)` → `yOf(yAxisIndex, v)` (or `layout.yAxes[yAxisIndex].yOf(v)`); **`indexAtX(dx)` → `indexAtX(xAxisIndex, dx)` (or `layout.xAxes[xAxisIndex].indexAtX(dx)`)**; `totalCount` / `firstIndex` / `lastIndex` / `bandStep` / `windowStart` / `windowSpan` / `visibleCount` / `isVisible` → the same fields or methods on `layout.xAxes[xAxisIndex]`; `ticks` / `yLabels` → `layout.yAxes[yAxisIndex].ticks` / `labels`; `xLabels` → `layout.xAxes[xAxisIndex].labels`. `computeChartLayout` keeps the same parameters but its returned structure is breaking
+- **`ChartPainter` (`activeIndex` → `activeIndices`)**: removed the `int? activeIndex` field and constructor parameter in favor of `List<int?> activeIndices = const <int?>[]` (one active category index per X axis, ordered by `xAxisIndex`). Migration: `activeIndex: i` → `activeIndices: [i]` (fill one slot per axis)
+- **`ChartPainter` (new required parameter)**: added `required TextStyle dataLabelBaseStyle`, the base text style for data labels (`ChartView` passes the theme's `textTheme.labelSmall` fallback itself); callers constructing `ChartPainter` directly must pass it
+- Behavior changes: `computeChartLayout` validates the configuration on entry, then normalizes the zoom window (NaN / ±Infinity fall back first, then clamping, then reversed / equal windows fall back); `ChartView` calls `validateChartOption` before its empty-state check; turning `tooltip.show` off clears all per-axis active indices and re-enabling does not restore the old selection; with two X axes crosshairs and Tooltip groups are produced per axis
+
+### Fixed
+
+None
+
+### Removed
+
+None (legacy fields and members removed by the migrations above are listed with their replacements under Changed and are not duplicated here)
+
+### Security
+
+None
+
 ## 0.1.0
 
-首个可用版本。
+First usable release.
 
-### 图表与数据
+### Charts and data
 
-- 折线图、柱状图及二者组合图（纯 Flutter `CustomPainter` 绘制，无第三方依赖）
-- 多系列、平滑曲线（Catmull-Rom）、面积填充、数据点显示开关、`null` 断线
-- 柱状图自动包含 0 基线、多系列自动分组、正值圆顶 / 负值圆底
-- Y 轴自动“漂亮刻度”（`{1, 2, 2.5, 5, 10} × 10^n`）、`min` / `max` / `splitNumber`、自定义 `formatter`
-- 默认数值格式化 `formatAxisNumber`：`1.25万` / `1.23亿` / 千分位
-- 类目 X 轴标签按带宽自动抽稀
+- Line, bar and combination charts (pure Flutter `CustomPainter`, no third-party dependencies)
+- Multiple series, smooth curves (Catmull-Rom), area fill, symbol visibility toggle, `null` line breaks
+- Bars automatically include the zero baseline, group by series, rounded top for positive values / rounded bottom for negative values
+- Y axis automatic nice ticks (`{1, 2, 2.5, 5, 10} × 10^n`), `min` / `max` / `splitNumber`, custom `formatter`
+- Default number formatting `formatAxisNumber`: `1.25万` / `1.23亿` / thousands separators
+- Automatic category X label thinning based on band width
 
-### 动画
+### Animation
 
-- 入场动画：所有系列数值从 0 生长
-- 数据切换动画：旧值 → 新值逐点插值（`easeOutCubic`）
-- 图例显隐动画：柱状系列从基线伸缩 + 系列淡入淡出
-- `animationDuration` / `legendAnimationDuration` 可配置，设 `Duration.zero` 关闭
+- Entry animation: all series values grow from 0
+- Data-change animation: point-by-point interpolation from old to new values (`easeOutCubic`)
+- Legend animation: bars stretch from the baseline + series fade in / out
+- Configurable `animationDuration` / `legendAnimationDuration`; set `Duration.zero` to disable
 
 ### dataZoom
 
-- 横向平移窗口：拖动绘图区或底部滑块；点击滑块轨道跳转窗口中心
-- 仅绘制可见窗口内数据（窗口外不参与计算与绘制）
-- 滑块样式：`height`、`trackHeight`、`trackRadius`、`trackColor`、`windowRadius`、`selectedColor`、`borderColor`、`borderWidth`、`padding`
-- `sliderBuilder` 可完全自定义滑块
+- Horizontal panning window: drag the plot or the bottom slider; tap the slider track to jump the window center
+- Only data inside the visible window is drawn (data outside is neither computed nor drawn)
+- Slider styling: `height`, `trackHeight`, `trackRadius`, `trackColor`, `windowRadius`, `selectedColor`, `borderColor`, `borderWidth`, `padding`
+- `sliderBuilder` for a fully custom slider
 
-### 图例与 Tooltip
+### Legend and Tooltip
 
-- 图例图形：`circle` / `square` / `triangle` / `diamond`，支持 `legendIconBuilder` 自定义；全局与系列级均可配置
-- Tooltip：内置卡片 + 十字线高亮；`TooltipOption.builder` 可根据命中数据完全自定义内容
-- 点击 / 横向拖动 / 长按拖动均可触发十字线 Tooltip
+- Legend icons: `circle` / `square` / `triangle` / `diamond`, with custom `legendIconBuilder`; configurable globally and per series
+- Tooltip: built-in card + crosshair highlight; `TooltipOption.builder` can fully customize content from hit data
+- Tap / horizontal drag / long-press drag all trigger the crosshair Tooltip
 
-### 其他
+### Other
 
-- 跟随 `Theme`（轴文字、网格、Tooltip、滑块、十字线），支持暗色模式、RTL 与系统字体缩放
-- 空数据占位（`emptyBuilder` 可自定义）
-- 附带可运行 `example/` 工程与 27 项单元 / Widget 测试
+- Follows `Theme` (axis text, grid, Tooltip, slider, crosshair); supports dark mode, RTL and system text scaling
+- Empty-state placeholder (customizable via `emptyBuilder`)
+- Runnable `example/` app plus 27 unit / widget tests

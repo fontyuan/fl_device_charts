@@ -1,6 +1,6 @@
 # AGENTS.md
 
-`fl_device_charts` 是一个轻量、零第三方运行时依赖的 Flutter 图表包：ECharts 风格声明式 API，`CustomPainter` 纯 Canvas 绘制，支持折线 / 柱状 / 组合图、动画、`dataZoom`、图例图标与 Tooltip。功能范围与用法见 [README.md](README.md)；对外 API 以 [lib/fl_device_charts.dart](lib/fl_device_charts.dart) 的导出为准。
+`fl_device_charts` 是一个轻量、零第三方运行时依赖的 Flutter 图表包：ECharts 风格声明式 API，`CustomPainter` 纯 Canvas 绘制，支持折线 / 柱状 / 组合图、双 X / 双 Y 轴、数据标签（Canvas 文本与 Widget builder）、折线 symbol 形状、`zIndex` 层级、动画、`dataZoom`、图例图标与 Tooltip。功能范围与用法见 [README.md](README.md)（英文）与 [README.zh-CN.md](README.zh-CN.md)（中文）；对外 API 以 [lib/fl_device_charts.dart](lib/fl_device_charts.dart) 的导出为准。
 
 ## 改动的完成标准
 
@@ -16,7 +16,7 @@ flutter analyze
 flutter test
 ```
 
-- 期望：两处 analyze 均为 `No issues found!`，测试全部通过（当前根目录 27 项、example 1 项，以实际输出为准）。
+- 期望：两处 analyze 均为 `No issues found!`，测试全部通过（当前根目录 80 项、example 1 项，以实际输出为准）。
 - 镜像源受限时可用 `flutter pub get --offline`。
 - 不要通过放宽 lint、跳过断言或删除测试来让检查变绿；测试失败先修根因。
 - 本地工具链为 Flutter 3.38.2 / Dart 3.10.0。`pubspec.yaml` 中的 `flutter: '>=3.27.0'` 是对外声明的最低支持版本，验证一律以 3.38.2 为准。
@@ -36,31 +36,45 @@ flutter test
 |---|---|
 | `lib/src/core/` | 纯 Dart 数学（不依赖 Flutter）：`nice_ticks.dart` 刻度与 `formatAxisNumber`，`scale.dart` 的 `BandScale` / `LinearScale` |
 | `lib/src/model/chart_option.dart` | 不可变配置模型；不依赖 `BuildContext`，可 `const` 构造并独立单测 |
-| `lib/src/render/chart_layout.dart` | `computeChartLayout` 统一计算绘图区、可见窗口索引、刻度与标签位置 |
-| `lib/src/render/chart_painter.dart` | `ChartPainter` 按布局绘制网格、轴、系列、十字线；不处理手势 |
+| `lib/src/model/chart_validation.dart` | 公开 `validateChartOption`（轴数量 1～2、位置冲突、系列轴索引）；`ChartView` 在判空前调用，`computeChartLayout` 入口也调用；轴位置解析辅助函数只从 src 导入 |
+| `lib/src/render/chart_layout.dart` | `computeChartLayout` 统一计算共享绘图区、各 `XAxisLayout` / `YAxisLayout` 与坐标映射；入口校验并通过 `zoom_window.dart` 归一化 zoom |
+| `lib/src/render/zoom_window.dart` | 内部 `normalizeZoomWindow`（不导出 barrel）：先判非有限回退 `0..1`，再 clamp，再判反向/相等；`computeChartLayout` 与 `ChartView._syncZoomFromOption` 共用，避免两处规则分叉 |
+| `lib/src/render/label_geometry.dart` | 内部共享几何（不导出 barrel）：`animatedValue`、候选/可见标签项、auto 位置解析、折线锚定框、`barRect`、首选/裁剪矩形、`resolveOverlap`；柱体绘制与两条标签路径都用它 |
+| `lib/src/render/label_assembly.dart` | 内部 `buildVisibleLabelItems`：按绘制顺序装配可见标签项（循环、显隐因子、锚定框、位置解析与 `ChartLabelData`），Canvas 文本与 Widget 标签共用，不导出 barrel |
+| `lib/src/render/series_order.dart` | 内部 `seriesDrawOrder`（`(zIndex 升序, 声明索引升序)` 唯一排序器，绘制、`hideOverlap` 优先级、Widget 标签叠放共用）与 `computeBarSlotLayout`（柱状槽位，绘制与 Widget 标签定位共用） |
+| `lib/src/render/shape_geometry.dart` | 内部 `paintShapeInRect`：图例图标与折线数据点共用的四种内置形状绘制，不导出 barrel |
+| `lib/src/render/chart_painter.dart` | `ChartPainter` 按布局绘制网格、各轴、系列、柱体、Canvas 数据标签、十字线；不处理手势 |
 | `lib/src/render/legend_icon.dart` | 图例图形 widget 与 painter |
-| `lib/src/widget/chart_view.dart` | `ChartView` 状态：手势命中、图例切换、Tooltip、dataZoom 滑块、动画控制器 |
+| `lib/src/widget/chart_view.dart` | `ChartView` 状态：各轴手势命中、图例切换、分组 Tooltip、dataZoom 滑块、动画控制器、Widget 标签数据/叠层编排 |
+| `lib/src/widget/label_layer.dart` | 内部 `WidgetLabelLayer`（不导出 barrel）：`CustomMultiChildLayout` + `MultiChildLayoutDelegate.performLayout(Size size)`，挂载在 `Positioned.fromRect(plotRect)` 内并转为局部坐标 |
 
 行为不变量（涉及这些行为时保持约定，并同步更新文档与测试）：
 
 - **零第三方运行时依赖**、纯 Canvas 绘制、无原生通道；`dependencies` 只有 Flutter SDK。
 - **数据变化传新实例**：`_ChartViewState.didUpdateWidget` 用 `_sameSeriesData` 比对系列数据来启动过渡动画，原地修改旧 option 不会触发重绘动画。
 - **跟随主题、RTL 与字体缩放**：颜色与文字取 `Theme`（`gridColor`、`axisLabelStyle` 等仅作覆盖）；painter 已接收 `TextScaler` 与 `TextDirection`，新增绘制要继续尊重它们，不硬编码白色 / 黑色。
-- **dataZoom**：只遍历 `layout.firstIndex..lastIndex` 的可见类目，窗口外数据不参与计算与绘制（折线可为衔接多读至多 1 个相邻锚点，由 `clipRect` 裁剪）；仅支持平移，窗口宽度由 `start` / `end` 决定，Y 轴不随窗口重算；`start` / `end` 钳制到 0..1，`end <= start` 时回退为全量窗口。
+- **双轴**：`xAxes`、`yAxes` 各 1～2 条；位置默认 0→bottom/left、1→相反侧，冲突抛 `ArgumentError`；每条 X 轴独立 `data` 与带宽并共享 dataZoom 比例，每条 Y 轴独立 ticks 与 `splitLine.show`（默认 true，只有数值 Y 轴有）。系列按 `xAxisIndex` / `yAxisIndex` 绑定；同一 X 轴的柱状系列（跨左右 Y 轴）共享槽位，不同 X 轴各自分组。空类目 X 轴使用零哨兵（`lastIndex = -1`、`bandStep = 0`、`xOf` 为 NaN、`indexAtX` 为 null），不得除零。
+- **dataZoom**：只遍历所绑 `XAxisLayout` 的可见类目（`firstIndex..lastIndex`），窗口外数据不参与计算与绘制（折线可为衔接多读至多 1 个相邻锚点，由 `clipRect` 裁剪）；仅支持平移，窗口宽度由 `start` / `end` 决定，各 Y 轴不随窗口重算；归一化顺序：非有限直接回退 `0..1`，有限值 clamp 到 `[0,1]` 后若 `end <= start` 再回退。平移不清空激活索引，但十字线 / 高亮点 / Tooltip 按当前窗口过滤。
+- **数据标签**：默认关闭（`label.show = false`），默认文本为原始 `value.toString()`（不是轴格式）；只有「可见标签项」（几何候选 ∧ `label.show` ∧ 显隐因子 `> 0.001`）才调用 `formatter` / `builder`。`builder` 优先于 `formatter`；值为 0 的柱状项不画柱但在开启标签时显示 `"0"`。`hideOverlap` 只作用于开启它的 Canvas 纯文本标签，按排序器逆序贪心保留。
+- **Widget 标签**：永远在全部 Canvas 内容之上，不受 `zIndex` 遮挡，不参与 `hideOverlap`，包在 `IgnorePointer` 中；叠层挂载只看结构条件（任一 `label.show && label.builder != null`），与显隐因子无关，监听 `_repaint` 每个动画 tick 重建（值保持最终值），纯 Canvas 动画不重建 Widget 树；`builder` 每次对可见标签项调用一次且需幂等。
+- **挂载与裁剪**：Widget 标签层是 `Positioned.fromRect(rect: plotRect)` 内包 `ClipRect`，本地原点即 `plotRect.topLeft`；几何函数一律画布坐标，`positionChild` 时才减去 `plotRect.topLeft`。delegate 使用真实签名 `performLayout(Size size)` 且子项用无约束布局取自然尺寸。
+- **zIndex**：只影响系列绘制层叠（同一系列面积/折线/symbol/Canvas 标签同一层），不影响图例 / Tooltip 顺序与柱状槽位、柱宽；网格线始终在全部系列之下，轴标签/轴名、十字线/高亮点在全部系列之上。
 - **高度**：`ChartView` 需要确定高度（默认 240，宽度默认撑满），内部已带 `RepaintBoundary`。
-- **测试依赖的 Key**：`fl_device_charts_data_zoom_slider`、`fl_device_charts_legend_$i`、`fl_device_charts_tooltip`；改名或调整结构时同步更新 `test/chart_view_test.dart` 与 `example/test/widget_test.dart`。
+- **测试依赖的 Key**：`fl_device_charts_data_zoom_slider`、`fl_device_charts_legend_$i`、`fl_device_charts_tooltip`、`fl_device_charts_widget_label_<seriesIndex>_<dataIndex>`；改名或调整结构时同步更新相关测试与 `example/test/widget_test.dart`。
 
 ## 代码与文档
 
 - 静态规则以 [analysis_options.yaml](analysis_options.yaml) 为准（`flutter_lints` + `strict-casts`，另有包内导入、指令排序、`prefer_const_*` / `prefer_final_*`、`avoid_print` 等规则）。按规则写，不改规则。
 - 注释与公开 dartdoc 用中文；新增或修改的公开类、字段、方法都要写 dartdoc，风格参照 `lib/src/model/chart_option.dart`。
-- 用户可见的变化同步更新 [README.md](README.md) 对应章节（交互说明、配置速查、已知限制、导出 API 一览）与 [CHANGELOG.md](CHANGELOG.md)。README 的 API 一览可能滞后于 barrel，改公开 API 时以 barrel 为准并补齐。
+- **双语文档**：`README.md`（英文，默认）与 `README.zh-CN.md`（中文）章节一一对应、互链在顶部；`CHANGELOG.md`（英文，默认）与 `CHANGELOG.zh-CN.md`（中文）同样互链、内容等价。改一版必须同步另一版；dartdoc 保持中文。
+- 用户可见的变化同步更新两版 README（交互说明、配置速查、已知限制、导出 API 一览）与两版 CHANGELOG。CHANGELOG 新版本严格按 `Added / Changed / Fixed / Removed / Security`（中文「新增 / 变更 / 修复 / 移除 / 安全」）分组，五组标题全部出现、无内容的组写 `None` /「无」；0.1.0 历史只翻译不改写。README 的 API 一览以 barrel 为准并补齐。
 
 ## 测试落点
 
 - 刻度、比例尺、数值格式化等纯算法 → `test/nice_ticks_test.dart`、`test/scale_test.dart`。
 - 组件行为（渲染、动画、dataZoom、图例、Tooltip、空态、主题）→ `test/chart_view_test.dart`：用 `MaterialApp` + 固定 `SizedBox` 包裹 `ChartView`，通过 `find.byWidgetPredicate` 取 `painter is ChartPainter` 的 `CustomPaint` 断言，用 `tester.pumpAndSettle()` 推进动画。
-- 示例冒烟 → `example/test/widget_test.dart`（渲染两张图、点图例、切换暗色主题）。
+- 双轴布局/校验/分组 Tooltip/状态迁移 → `test/dual_axis_test.dart`；`ChartView` 的 dataZoom 归一化回归在 `test/chart_view_test.dart`；标签几何单测 → `test/label_geometry_test.dart`（直接 import `src/render/label_geometry.dart`）；标签绘制/Widget 层/生命周期 → `test/label_test.dart`；symbol → `test/symbol_test.dart`；zIndex → `test/z_index_test.dart`；图例图标几何 → `test/legend_icon_test.dart`。
+- 示例冒烟 → `example/test/widget_test.dart`（渲染 6 张图、点图例、切换暗色主题）。
 - 修 bug 先补能复现的失败测试；新功能在其归属层补测试。
 
 ## Git 规范
@@ -93,6 +107,6 @@ flutter test
 
 ### 版本与发布
 
-- 遵循语义化版本 `MAJOR.MINOR.PATCH`：`0.x` 阶段破坏性变更与新功能都升 `MINOR`，修复升 `PATCH`；`1.0.0` 之后按常规 SemVer。版本号以 `pubspec.yaml` 为准，`CHANGELOG.md` 按 `Added / Changed / Fixed / Removed / Security` 分组同步更新。
-- 发布用带注释的 tag `vX.Y.Z` 标记，只能从通过全部门禁的 `main` 提交打上，打上后不移动。当前版本 `0.1.0`，尚无 tag 或发布记录。
+- 遵循语义化版本 `MAJOR.MINOR.PATCH`：`0.x` 阶段破坏性变更与新功能都升 `MINOR`，修复升 `PATCH`；`1.0.0` 之后按常规 SemVer。版本号以 `pubspec.yaml` 为准，两版 CHANGELOG 按 `Added / Changed / Fixed / Removed / Security` 分组同步更新。
+- 发布用带注释的 tag `vX.Y.Z` 标记，只能从通过全部门禁的 `main` 提交打上，打上后不移动。当前版本 `0.2.0`，尚无 tag 或发布记录。
 - 发版（改版本号、打 tag、推送 tag、发布 pub.dev）前必须先得到维护者确认。
