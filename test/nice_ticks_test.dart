@@ -121,6 +121,17 @@ void main() {
       expect(percent.values, <double>[12, 13, 14, 15, 16, 17]);
     });
 
+    test('prefers 1 / 2 / 5 steps over 2.5 steps when series are hidden', () {
+      final ValueAxisTicks ticks = buildValueAxisTicks(
+        data: <double>[60, 70, 65, 80, 75, 90, 110, 130, 120, 150, 140, 160, 170, 180, 175, 200, 190, 210],
+        splitNumber: 5,
+      );
+      expect(ticks.interval, 50);
+      expect(ticks.min, 50);
+      expect(ticks.max, 250);
+      expect(ticks.values, <double>[50, 100, 150, 200, 250]);
+    });
+
     test('explicit bounds and includeZero axes do not gain extra headroom', () {
       final ValueAxisTicks explicit = buildValueAxisTicks(
         data: <double>[100, 180],

@@ -310,14 +310,28 @@ void main() {
       expect(half.yAxes[0].ticks.max, full.yAxes[0].ticks.max);
     });
 
-    test('hiddenSeries excludes those series from the bound Y axis range', () {
-      final ChartLayout full = _layoutOf(_dualAxisOption());
-      final ChartLayout withoutLeft = _layoutOf(_dualAxisOption(), hiddenSeries: <int>{0});
-      expect(full.yAxes[0].ticks.min, greaterThan(0));
-      expect(withoutLeft.yAxes[0].ticks.min, 0);
-      expect(withoutLeft.yAxes[0].ticks.max, 1);
-      expect(withoutLeft.yAxes[1].ticks.min, full.yAxes[1].ticks.min);
-      expect(withoutLeft.yAxes[1].ticks.max, full.yAxes[1].ticks.max);
+    test('hiddenSeries rescales from visible data and falls back to all data when none remain', () {
+      const ChartOption option = ChartOption(
+        xAxes: <CategoryAxisOption>[
+          CategoryAxisOption(data: <String>['一', '二']),
+        ],
+        series: <SeriesOption>[
+          LineSeriesOption(name: 'A', data: <num>[100, 200]),
+          LineSeriesOption(name: 'B', data: <num>[1000, 1200]),
+        ],
+      );
+      final ValueAxisTicks full = _layoutOf(option).yAxes.single.ticks;
+      final ValueAxisTicks onlyA = _layoutOf(option, hiddenSeries: <int>{1}).yAxes.single.ticks;
+      final ValueAxisTicks onlyB = _layoutOf(option, hiddenSeries: <int>{0}).yAxes.single.ticks;
+      final ValueAxisTicks none = _layoutOf(option, hiddenSeries: <int>{0, 1}).yAxes.single.ticks;
+      expect(onlyA.min, 50);
+      expect(onlyA.max, 250);
+      expect(onlyB.max, lessThan(full.max));
+      expect(onlyA.min, greaterThan(full.min));
+      expect(none.min, full.min);
+      expect(none.max, full.max);
+      expect(none.interval, full.interval);
+      expect(none.values, full.values);
     });
 
     test('places top axis labels within canvas and deduplicates overlapping positions safely', () {
@@ -363,37 +377,59 @@ void main() {
           ValueAxisOption(name: '右轴'),
         ],
         series: <SeriesOption>[
-          LineSeriesOption(name: '左线', data: <num>[10, 30]),
-          LineSeriesOption(name: '右线', data: <num>[100, 300], yAxisIndex: 1),
+          LineSeriesOption(name: '左线1', data: <num>[10, 30]),
+          LineSeriesOption(name: '左线2', data: <num>[100, 120]),
+          LineSeriesOption(name: '右线1', data: <num>[100, 300], yAxisIndex: 1),
+          LineSeriesOption(name: '右线2', data: <num>[500, 700], yAxisIndex: 1),
         ],
       );
       await _pump(tester, option);
       final ValueAxisTicks initialLeft = _painterOf(tester).layout.yAxes[0].ticks;
       final ValueAxisTicks initialRight = _painterOf(tester).layout.yAxes[1].ticks;
-      expect(initialLeft.max, greaterThan(30));
-      expect(initialRight.max, greaterThan(300));
-
+      void expectTicks(ValueAxisTicks actual, ValueAxisTicks expected) {
+        expect(actual.min, expected.min);
+        expect(actual.max, expected.max);
+        expect(actual.interval, expected.interval);
+        expect(actual.values, expected.values);
+      }
+      // 隐藏左侧第一条：左轴只按 [100, 120] 重算；右轴不变。
       await tester.tap(find.byKey(const ValueKey<String>('fl_device_charts_legend_0')));
       await tester.pumpAndSettle();
-      expect(_painterOf(tester).layout.yAxes[0].ticks.min, 0);
-      expect(_painterOf(tester).layout.yAxes[0].ticks.max, 1);
-      expect(_painterOf(tester).layout.yAxes[1].ticks.min, initialRight.min);
-      expect(_painterOf(tester).layout.yAxes[1].ticks.max, initialRight.max);
+      final ValueAxisTicks leftOnlySecond = _painterOf(tester).layout.yAxes[0].ticks;
+      expect(leftOnlySecond.min, greaterThan(initialLeft.min));
+      expect(leftOnlySecond.max, lessThan(initialLeft.max));
+      expectTicks(_painterOf(tester).layout.yAxes[1].ticks, initialRight);
 
+      // 隐藏左侧最后一条：该轴全部系列隐藏，回退到全部绑定系列的完整范围而不是 0..1。
       await tester.tap(find.byKey(const ValueKey<String>('fl_device_charts_legend_1')));
       await tester.pumpAndSettle();
-      expect(_painterOf(tester).layout.yAxes[1].ticks.min, 0);
-      expect(_painterOf(tester).layout.yAxes[1].ticks.max, 1);
+      expectTicks(_painterOf(tester).layout.yAxes[0].ticks, initialLeft);
 
-      await tester.tap(find.byKey(const ValueKey<String>('fl_device_charts_legend_1')));
-      await tester.pumpAndSettle();
-      expect(_painterOf(tester).layout.yAxes[1].ticks.min, initialRight.min);
-      expect(_painterOf(tester).layout.yAxes[1].ticks.max, initialRight.max);
-
+      // 恢复第一条但第二条仍隐藏：左轴按第一条 [10, 30] 重算。
       await tester.tap(find.byKey(const ValueKey<String>('fl_device_charts_legend_0')));
       await tester.pumpAndSettle();
-      expect(_painterOf(tester).layout.yAxes[0].ticks.min, initialLeft.min);
-      expect(_painterOf(tester).layout.yAxes[0].ticks.max, initialLeft.max);
+      final ValueAxisTicks leftOnlyFirst = _painterOf(tester).layout.yAxes[0].ticks;
+      expect(leftOnlyFirst.min, greaterThan(initialLeft.min));
+      expect(leftOnlyFirst.max, lessThan(initialLeft.max));
+      await tester.tap(find.byKey(const ValueKey<String>('fl_device_charts_legend_1')));
+      await tester.pumpAndSettle();
+      expectTicks(_painterOf(tester).layout.yAxes[0].ticks, initialLeft);
+
+      // 右轴同样：隐藏一条重算，全部隐藏回退完整范围，恢复后逐级还原。
+      await tester.tap(find.byKey(const ValueKey<String>('fl_device_charts_legend_2')));
+      await tester.pumpAndSettle();
+      final ValueAxisTicks rightOnlySecond = _painterOf(tester).layout.yAxes[1].ticks;
+      expect(rightOnlySecond.min, greaterThan(initialRight.min));
+      expect(rightOnlySecond.max, lessThan(initialRight.max));
+      await tester.tap(find.byKey(const ValueKey<String>('fl_device_charts_legend_3')));
+      await tester.pumpAndSettle();
+      expectTicks(_painterOf(tester).layout.yAxes[1].ticks, initialRight);
+      await tester.tap(find.byKey(const ValueKey<String>('fl_device_charts_legend_2')));
+      await tester.pumpAndSettle();
+      expect(_painterOf(tester).layout.yAxes[1].ticks.max, lessThan(initialRight.max));
+      await tester.tap(find.byKey(const ValueKey<String>('fl_device_charts_legend_3')));
+      await tester.pumpAndSettle();
+      expectTicks(_painterOf(tester).layout.yAxes[1].ticks, initialRight);
     });
 
     testWidgets('series data labels on both Y axes follow legend visibility', (WidgetTester tester) async {

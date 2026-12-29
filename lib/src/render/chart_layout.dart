@@ -282,6 +282,23 @@ ChartLayout computeChartLayout({
         }
       }
     }
+    // 该轴绑定的系列全部被图例隐藏时，回退到全部绑定系列的完整范围，
+    // 避免刻度从有意义的数值范围跌落到无意义的 0..1；没有绑定系列的空轴仍保持 0..1。
+    if (values.isEmpty) {
+      for (final SeriesOption series in option.series) {
+        if (series.yAxisIndex != j) {
+          continue;
+        }
+        if (series is BarSeriesOption) {
+          hasBarSeries = true;
+        }
+        for (final num? value in series.data) {
+          if (value != null && value.isFinite) {
+            values.add(value.toDouble());
+          }
+        }
+      }
+    }
     final ValueAxisTicks ticks = buildValueAxisTicks(
       data: values,
       min: axis.min,

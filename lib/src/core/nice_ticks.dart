@@ -24,7 +24,7 @@ class ValueAxisTicks {
 
 double _clean(double value) => (value * 1e9).roundToDouble() / 1e9;
 
-/// 返回原始步长所在数量级的全部候选“漂亮步长” `{1, 2, 2.5, 5, 10} × 10^n`。
+/// 返回原始步长所在数量级的全部候选“漂亮步长” `{1, 2, 5, 10} × 10^n`。
 List<double> _niceIntervals(double rawInterval) {
   if (rawInterval <= 0 || !rawInterval.isFinite) {
     return const <double>[1];
@@ -32,14 +32,14 @@ List<double> _niceIntervals(double rawInterval) {
   final int exponent = (math.log(rawInterval) / math.ln10).floor();
   final double power = math.pow(10, exponent).toDouble();
   return <double>[
-    for (final double fraction in const <double>[1, 2, 2.5, 5, 10]) fraction * power,
+    for (final double fraction in const <double>[1, 2, 5, 10]) fraction * power,
   ];
 }
 
 /// 根据数据与约束计算数值轴的“漂亮刻度”。
 ///
-/// 从 `{1, 2, 2.5, 5, 10} × 10^n` 候选中挑选使刻度数量最接近 `splitNumber + 1` 的步长
-/// （数量相同时取较小步长），避免隐藏/恢复系列后刻度数量突然翻倍；
+/// 从 `{1, 2, 5, 10} × 10^n` 候选中挑选使刻度数量最接近 `splitNumber + 1` 的步长
+/// （数量相同时保留较小步长）；不选 2.5 倍步长，避免出现 25、75、125 这类不直观刻度；
 /// - 未指定 [min]/[max] 时向两侧取整到刻度间隔的整数倍；
 /// - 未指定 [min]/[max]、[includeZero] 为 false 且数据恰好落在自动刻度边界时，
 ///   该侧再向外扩一个刻度间隔，避免折线及其数据点贴住绘图区边缘（ECharts 的默认留白效果）；
@@ -116,9 +116,7 @@ ValueAxisTicks buildValueAxisTicks({
     }
     final int lastIndex = ((candidateMax - candidateMin) / candidate + 1e-6).floor();
     final int score = (lastIndex + 1 - (splits + 1)).abs();
-    // 候选项由小到大遍历：若刻度数只比当前最优多 1 个，保留更小的步长，
-    // 避免为凑整刻度数而把 20 变成 25 这类更大的步长。
-    if (bestScore == 1 << 30 || score < bestScore - 1) {
+    if (score < bestScore) {
       bestScore = score;
       interval = candidate;
       axisMin = candidateMin;
