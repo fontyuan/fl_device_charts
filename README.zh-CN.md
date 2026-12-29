@@ -15,7 +15,7 @@
 **0.3.0（未发布）在 0.2.0 基础上新增：**
 
 - 折线图、柱状图及二者组合图
-- **双 Y 轴（左 / 右）与双 X 轴（底 / 顶）**：每条 Y 轴独立刻度、独立范围与独立 `splitLine`；每条 X 轴可拥有独立类目与带宽；系列通过 `xAxisIndex` / `yAxisIndex` 绑定到轴；点击时只选中一条 X 轴，因此只出现一条 axisPointer 与一个 Tooltip 分组；切换图例时每条 Y 轴按可见系列重算刻度
+- **双 Y 轴（左 / 右）与双 X 轴（底 / 顶）**：每条 Y 轴独立刻度、独立范围与独立 `splitLine`；每条 X 轴可拥有独立类目与带宽；系列通过 `xAxisIndex` / `yAxisIndex` 绑定到轴；点击时只选中一条 X 轴，因此只出现一条 axisPointer 与一个 Tooltip 分组；双 Y 轴时切换图例不改变刻度范围（与 ECharts 一致），单 Y 轴时按可见系列重算
 - **数据标签**：折线与柱状均可显示标签，默认关闭；默认文本为原始数值字符串，支持系列级 `formatter`（纯文本）与 `builder`（带图标等自定义 Widget）；支持位置、样式、`hideOverlap`
 - **折线数据点形状 `symbolShape`**：圆 / 方 / 三角 / 菱形，默认圆形；图例与 axisPointer 高亮点默认跟随系列的 symbol，可用 `legendIconShape` / `LegendOption.iconShape` 显式覆盖图例
 - **系列层级 `zIndex`**：数值越大越在上层，仅影响绘制层叠，不改变图例 / Tooltip 顺序与柱状槽位
@@ -128,7 +128,7 @@ class SalesChart extends StatelessWidget {
 | 横向拖动绘图区 | 未启用可平移 dataZoom 时：移动十字线；已启用（`dataZoom != null` 且 `end - start < 1`）时：平移所有 X 轴的窗口 |
 | 横向拖动底部滑块 | 平移窗口（向右拖动看更晚的数据） |
 | 点击滑块轨道 | 把窗口中心跳到点击位置 |
-| 点击图例项 | 切换对应系列显隐（带显隐动画）；隐藏系列不参与 Tooltip、数据标签与 Y 轴范围；图例顺序始终按系列声明顺序 |
+| 点击图例项 | 切换对应系列显隐（带显隐动画）；隐藏系列不参与 Tooltip 与数据标签。单 Y 轴时 Y 轴范围按可见系列重算；双 Y 轴时两条轴刻度保持固定。图例顺序始终按系列声明顺序 |
 | 点击 Tooltip 卡片内部 | 保持 Tooltip 与当前选中（卡片会吸收该次点击） |
 | 点击 Tooltip 卡片以外 | 默认 `TooltipDismissMode.tapOutside` 下隐藏 Tooltip 并清除十字线 / 高亮点——包括绘图区留白、图例、滑块、其它卡片与 AppBar；点击另一绘图区数据点会关闭旧 Tooltip 并为新命中打开新 Tooltip。`TooltipDismissMode.alwaysShow` 下点击外部不会隐藏 |
 
@@ -136,7 +136,7 @@ class SalesChart extends StatelessWidget {
 
 - `dataZoom.showSlider = false` 只是隐藏滑块，依然可以**拖动绘图区**平移窗口。
 - 双 X 轴时，两条类目轴的带宽与位置仍各自独立，但一次点击**只激活一条 X 轴**：优先取被点击系列所属轴，没有命中系列时取类目中心最近的轴。因此 Tooltip 卡片通常只包含一个分组（当前激活轴的类目标题与对应系列）；点击另一条轴的系列会同时切换 axisPointer 与 Tooltip 到那一条轴。
-- 通过图例隐藏或恢复系列后会立即按剩余可见系列重算两条 Y 轴的刻度与标签（Canvas / Widget 数据标签同步重排）。如果某条轴绑定的全部系列都被图例隐藏，该轴回退到全部绑定系列的完整范围（没有任何绑定系列的空轴仍为 `0..1`）。
+- 单 Y 轴图表在通过图例隐藏或恢复系列后，会按剩余可见系列重算该轴刻度与标签（Canvas / Widget 数据标签同步重排）；若全部绑定系列都被隐藏，则回退到全部绑定系列的完整范围（没有任何绑定系列的空轴仍为 `0..1`）。双 Y 轴图表的两条轴始终保持全部绑定系列算出的刻度（与 ECharts 一致），图例显隐只影响系列本身。
 - `tooltip.show = false` 时手势不再响应；重新开启不会恢复关闭前的选中状态。
 
 ---
@@ -183,7 +183,7 @@ const ValueAxisOption(
 
 - `xAxes`、`yAxes` 长度必须为 1 或 2；两条轴最终落在同一侧（例如都显式 `bottom`）会抛 `ArgumentError`。
 - 索引 0 未指定位置时 X 默认 `bottom`、Y 默认 `left`；索引 1 未指定时取索引 0 已解析位置的相反侧。
-- 每条 Y 轴只统计绑定到它（`yAxisIndex`）且未被图例隐藏的系列来自动计算刻度和范围；该轴若含可见柱状系列则自动包含 0 基线。隐藏系列不参与计算，因此每次切换图例都会重算刻度与标签；当某条轴绑定的全部系列都被隐藏时，回退到全部绑定系列的完整范围而不是 `0..1`。两条 Y 轴不强制刻度对齐。
+- 每条 Y 轴按绑定到它（`yAxisIndex`）的系列自动计算刻度和范围；该轴若含可见柱状系列则自动包含 0 基线。**只有一条 Y 轴时**，图例隐藏的系列不参与计算，因此每次切换图例都会重算刻度与标签；全部绑定系列都被隐藏时回退到全部绑定系列的完整范围而不是 `0..1`（无绑定系列的空轴仍为 `0..1`）。**有两条 Y 轴时**，两条轴始终使用各自全部绑定系列（不受图例显隐影响），切换图例只改变系列显隐，刻度范围保持固定。两条 Y 轴不强制刻度对齐。
 - **自动留白**：仅折线（该轴没有可见柱状系列且至少有一个有限值）且未指定 `min` / `max` 时，如果数据极值恰好落在自动刻度边界上，该侧向外再扩一个刻度间隔，避免最高/最低折线及其数据点紧贴绘图区边缘。显式 `min` / `max` 与包含 0 的柱状轴不额外扩展（最高柱仍可能接触顶部刻度）。
 - 每个数值 Y 轴默认都绘制自己的 `splitLine`；可分别用 `SplitLineOption(show: false)` 关闭。分类 X 轴没有 `splitLine`，不画竖向网格线。
 - 每条 X 轴有自己独立的 `data` 与带宽；共享同一个 `dataZoom` 窗口比例，按各自类目数换算可见范围。空类目的 X 轴合法，但不画点、柱、标签或高亮点。
@@ -438,14 +438,17 @@ DataZoomOption(
 | `height` | `double` | `240` | 总高度（含图例与滑块） |
 | `width` | `double?` | `null`（撑满父容器） | 宽度 |
 | `animationDuration` | `Duration` | `450ms` | 入场/数据切换动画；`Duration.zero` 关闭 |
-| `legendAnimationDuration` | `Duration` | `250ms` | 图例显隐动画；`Duration.zero` 关闭。图例切换导致 Y 轴范围变化时，刻度重算过渡使用该时长的 2 倍 |
+| `legendAnimationDuration` | `Duration` | `250ms` | 图例显隐动画；`Duration.zero` 关闭。单 Y 轴图例重算采用自适应方案（见动画说明），数据位置过渡使用该时长的 2 倍 |
 | `emptyBuilder` | `WidgetBuilder?` | `null`（显示“暂无数据”） | 无数据占位（校验通过后才判断空态） |
 
 动画说明：
 
 - **入场**：所有系列数值从 0 生长到目标值（柱体从基线长出、折线从底部升起）。
 - **数据切换**：按旧值 → 新值逐点插值（`easeOutCubic`）；旧数据缺失的位置从 0 开始。
-- **图例显隐**：柱状系列从 0 基线伸缩 + 整体淡入淡出；折线/面积/数据点淡入淡出（均使用 `legendAnimationDuration` 与 easeOutCubic）。如果隐藏/恢复系列改变了 Y 轴范围，值域与全部系列/数据标签位置会**单独**在 **2 倍 `legendAnimationDuration`** 内按对称缓和的 **easeInOutCubic** 平滑插值，同时新旧刻度标签/网格线随插值映射交叉淡入淡出。更长且首尾都缓的曲线可避免 600→120 这类大跨度刻度在四分之一秒内飞速滑过；`legendAnimationDuration: Duration.zero` 时立即应用新范围。
+- **图例显隐**：柱状系列从 0 基线伸缩 + 整体淡入淡出；折线/面积/数据点淡入淡出（均使用 `legendAnimationDuration` 与 easeOutCubic）。双 Y 轴图表不改变 Y 轴刻度，因此没有刻度过渡。**单 Y 轴**图表在图例切换导致范围变化时采用自适应方案：
+  - **小范围变化（≤ 30%）**：数据位置与轴范围在 **2 倍 `legendAnimationDuration`** 内按对称缓和的 **easeInOutCubic** 平滑插值，同时新旧刻度标签/网格线随插值映射交叉淡入淡出；
+  - **大范围变化（> 30%，如 600→120）**：刻度标签与网格线**立即切换到最终固定位置**（不滑动、不交叉淡化叠影）；仅系列、柱体与数据标签在 2 倍 `legendAnimationDuration` 内平滑移动到新比例；
+  - `legendAnimationDuration: Duration.zero` 时立即应用新范围。
 - **重绘方式**：纯 Canvas 图形与 Canvas 文本标签的动画由 `AnimationController` 驱动 `CustomPainter` 重绘（`repaint` Listenable），不重建 Widget 树；当配置了 Widget 数据标签（`label.show == true && label.builder != null`）时，内部 `WidgetLabelLayer` 叠层会监听同一 `repaint` 并在每个动画 tick 重建 / 重排标签位置（数据值仍保持最终值）。Widget 标签层是否挂载只取决于这一结构条件，与显隐因子无关，因此图例隐藏后再显示时标签能重新出现。
 
 ---
@@ -671,7 +674,7 @@ flutter test                # example 冒烟测试：6 张图渲染、图例切�
 
 - 折线 + 柱状组合图（动画、dataZoom、图例图形、默认 Tooltip、平滑曲线）
 - 正负柱状图（自定义图例图标、自定义 Tooltip、默认直角柱体）
-- 双 Y 轴 + 双 X 轴（左右不同量级轴、单条选中 X 轴的 axisPointer / Tooltip、图例切换时 Y 轴刻度重算）
+- 双 Y 轴 + 双 X 轴（左右不同量级轴、单条选中 X 轴的 axisPointer / Tooltip、图例切换时 Y 轴刻度保持固定）
 - 数据标签（文本 `formatter` + 带图标 Widget `builder`、位置、`hideOverlap`、标签随图例显隐更新）
 - 折线数据点形状（`symbolShape` 四种内置形状；图例与 axisPointer 高亮点默认跟随系列 symbol）
 - 系列层级（`zIndex` 叠层，图例与 Tooltip 顺序不变）

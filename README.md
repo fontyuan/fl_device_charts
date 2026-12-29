@@ -15,7 +15,7 @@ A lightweight, dependency-free chart package for Flutter with an ECharts-like de
 **What's in 0.3.0 (unreleased) on top of 0.2.0:**
 
 - Line, bar and combination charts
-- **Dual Y axes (left / right) and dual X axes (bottom / top)**: every Y axis has its own ticks, range and `splitLine`; every X axis can have its own categories and band width; series bind to axes through `xAxisIndex` / `yAxisIndex`; a tap selects a single X axis, so only one axisPointer and one Tooltip group appear; legend toggles rescale each Y axis from its visible series
+- **Dual Y axes (left / right) and dual X axes (bottom / top)**: every Y axis has its own ticks, range and `splitLine`; every X axis can have its own categories and band width; series bind to axes through `xAxisIndex` / `yAxisIndex`; a tap selects a single X axis, so only one axisPointer and one Tooltip group appear; dual Y axes keep their tick ranges fixed when legend toggles series (ECharts style), while a single Y axis rescales from its visible series
 - **Data labels** for lines and bars, off by default; default text is the raw value string, with series-level `formatter` (plain text) and `builder` (custom Widget such as text + icon); positions, styles and `hideOverlap` are configurable
 - **Line point shapes via `symbolShape`**: circle / square / triangle / diamond; defaults to circle; the legend and axisPointer highlight follow the series symbol by default, while `legendIconShape` / `LegendOption.iconShape` explicitly override the legend
 - **Series layering via `zIndex`**: higher values draw later and sit on top; only painting order changes — legend / Tooltip order and bar slots stay untouched
@@ -128,7 +128,7 @@ Three rules of thumb:
 | Horizontal drag on the plot | Without a pannable dataZoom: move the crosshair; with one (`dataZoom != null` and `end - start < 1`): pan the window of all X axes |
 | Horizontal drag on the bottom slider | Pan the window (drag right to see later data) |
 | Tap the slider track | Jump the window center to the tapped position |
-| Tap a legend item | Toggle that series (with animation); hidden series are excluded from Tooltips, data labels and Y axis ranges; legend order always follows declaration order |
+| Tap a legend item | Toggle that series (with animation); hidden series are excluded from Tooltips and data labels. With one Y axis, its range is recomputed from visible series; with two Y axes both axes keep their ticks fixed. Legend order always follows declaration order |
 | Tap inside the Tooltip card | Keeps the Tooltip and current selection (the card absorbs the tap) |
 | Tap outside the Tooltip card | With the default `TooltipDismissMode.tapOutside`, hides the Tooltip and clears the crosshair/highlight — this includes plot margins, legend items, slider, other cards and app bars. Tapping another plot point replaces the selection with a new Tooltip. With `TooltipDismissMode.alwaysShow`, outside taps keep the Tooltip |
 
@@ -183,7 +183,7 @@ Axis rules:
 
 - `xAxes` and `yAxes` must each contain 1 or 2 axes; if both resolve to the same side (for example both explicitly `bottom`) an `ArgumentError` is thrown.
 - When `position` is omitted, index 0 is `bottom` for X / `left` for Y, and index 1 takes the opposite side of the resolved index-0 position.
-- Each Y axis computes ticks and range only from the series bound to it (`yAxisIndex`) that are not hidden by the legend; if a visible bar series is bound to that axis it automatically includes the zero baseline. Hidden series are excluded, so ticks and labels rescale on every legend toggle. When every series bound to an axis is hidden, the axis falls back to the full range of all its bound series instead of collapsing to `0..1`. The two Y axes are not forced to align ticks.
+- Each Y axis computes ticks and range from the series bound to it (`yAxisIndex`); if a visible bar series is bound to that axis it automatically includes the zero baseline. **With one Y axis**, series hidden by the legend are excluded, so ticks/labels rescale on every toggle; if every bound series is hidden, the axis falls back to the full range of all bound series instead of `0..1` (an axis with no bound series keeps `0..1`). **With two Y axes**, both axes always use all their bound series regardless of legend visibility, so ticks/ranges stay fixed while series fade. The two Y axes are not forced to align ticks.
 - **Auto headroom**: when `min` / `max` are omitted on a line-only value axis (no visible bar series and at least one finite value), any side where the data extremum lands exactly on the auto tick bound is extended outward by one tick interval, so the highest/lowest line and its symbols do not sit on the plot edge. Explicit `min` / `max` and zero-including bar axes are not padded (the tallest bar may still touch the top tick).
 - Every value Y axis draws its own `splitLine` by default and can opt out with `SplitLineOption(show: false)`. Category X axes have no `splitLine` and draw no vertical grid lines.
 - Every X axis has its own `data` and band width; all X axes share the same `dataZoom` ratio, converted to each axis's category count. An X axis with empty `data` is valid and draws no points, bars, labels or highlights.
@@ -438,14 +438,17 @@ Behavior:
 | `height` | `double` | `240` | Total height (including legend and slider) |
 | `width` | `double?` | `null` (fills parent) | Width |
 | `animationDuration` | `Duration` | `450ms` | Entry / data-change animation; `Duration.zero` disables |
-| `legendAnimationDuration` | `Duration` | `250ms` | Legend visibility animation; `Duration.zero` disables. When a legend toggle changes a Y axis range, that rescale transition uses 2× this duration |
+| `legendAnimationDuration` | `Duration` | `250ms` | Legend visibility animation; `Duration.zero` disables. Single-Y-axis legend rescaling is adaptive (see animation notes); data motion uses 2× this duration |
 | `emptyBuilder` | `WidgetBuilder?` | `null` (`暂无数据`) | Empty-state widget (checked only after validation passes) |
 
 Animation notes:
 
 - **Entry**: all values grow from 0 to their target (bars from the baseline, lines rising from the bottom).
 - **Data change**: point-by-point interpolation from old to new values (`easeOutCubic`); positions without old data start from 0.
-- **Legend toggle**: bars stretch from the zero baseline and fade; lines / areas / symbols fade (both use `legendAnimationDuration` with easeOutCubic). When hiding/restoring a series changes a Y axis range, the range and all series/data-label positions interpolate separately over **2× `legendAnimationDuration`** with a gentle **easeInOutCubic** curve, while old and new tick labels/gridlines crossfade through the interpolated mapping. The longer symmetric curve prevents large range changes (for example 600→120) from rushing across the plot in a quarter second. `legendAnimationDuration: Duration.zero` applies the new range immediately.
+- **Legend toggle**: bars stretch from the zero baseline and fade; lines / areas / symbols fade (both use `legendAnimationDuration` with easeOutCubic). Dual-Y-axis charts keep their Y ticks fixed, so there is no axis transition. For a **single Y axis**, when visibility changes its range:
+  - **Small range change (≤ 30%)**: data positions and the axis range interpolate over **2× `legendAnimationDuration`** with **easeInOutCubic** (gentle start/end), while old and new tick labels/gridlines crossfade through the interpolated mapping;
+  - **Large range change (> 30%, e.g. 600→120)**: tick labels and gridlines switch immediately to their **final fixed positions** (no slide, no crossfade ghosting); only series, bars and data labels smoothly glide to the new scale over 2× `legendAnimationDuration`.
+  - `legendAnimationDuration: Duration.zero` applies the new range immediately.
 - **Repaint model**: pure Canvas graphics and Canvas text labels are animated by `AnimationController` driving `CustomPainter` repaint (`repaint` Listenable) without rebuilding the Widget tree. When Widget data labels are configured (`label.show == true && label.builder != null`), the internal `WidgetLabelLayer` listens to the same `repaint` Listenable and rebuilds / repositions labels on every animation tick (values stay final). The layer's mount condition is this structural check only and ignores visibility factors, so labels reappear after a legend hide/show cycle.
 
 ---
@@ -671,7 +674,7 @@ flutter test                # example smoke test: 6 charts render, legend toggle
 
 - Line + bar combination (animations, dataZoom, legend icons, default Tooltip, smooth curve)
 - Positive / negative bars (custom legend icon, custom Tooltip, default square corners)
-- Dual Y axes + dual X axes (left/right value axes, single selected axisPointer/Tooltip group, Y axes rescale on legend toggle)
+- Dual Y axes + dual X axes (left/right value axes, single selected axisPointer/Tooltip group, fixed Y ticks on legend toggle)
 - Data labels (text `formatter` + Widget `builder` with icon, positions, `hideOverlap`, labels follow legend visibility)
 - Line point shapes (`symbolShape`, four built-in shapes; legend and axisPointer highlight follow the series symbol)
 - Series layering (`zIndex`, legend and Tooltip order unchanged)

@@ -9,12 +9,15 @@
 - Tooltip 关闭行为：`TooltipDismissMode`（`tapOutside` / `alwaysShow`）与 `TooltipOption.dismissMode`，默认 `TooltipDismissMode.tapOutside`
   - `tapOutside` 用 `TapRegion` 包住 Tooltip 卡片：点击卡片内部保持显示；在卡片外任意位置按下指针（绘图区留白、图例、滑块、其它组件、AppBar）都会隐藏 Tooltip 并清空十字线与高亮点。点击另一绘图区数据点会关闭旧 Tooltip 并为新命中打开新 Tooltip
   - `alwaysShow` 保持 Tooltip 显示，直到下一次点击绘图区或 `TooltipOption.show` 变为 false；平移与滑块操作不会清空激活选中
-- `computeChartLayout(..., hiddenSeries: ...)`：新增可选隐藏系列索引集合（默认空），Y 轴刻度与标签按可见系列计算
+- `computeChartLayout(..., hiddenSeries: ...)`：新增可选隐藏系列索引集合（默认空）；单 Y 轴时 Y 轴刻度与标签按可见系列计算（双 Y 轴图表保持全部绑定系列的固定范围）
 
 ### 变更
 
 - **双轴每次点击只选中一条 X 轴**：点击折线点或柱体只激活该系列所在的 X 轴；点击绘图区空白处选择类目中心离点击位置最近的 X 轴（距离相同取轴索引较小者）。只生成一条 axisPointer 竖线、一组高亮点与一个 Tooltip 分组，其余 `activeIndices` 槽位保持 `null`。迁移：此前点击会同时选中全部 X 轴并输出两个 Tooltip 分组；现在点击另一条轴上的系列即可切换
-- **图例切换平滑重算 Y 轴**：隐藏系列不参与两条 Y 轴的范围 / 刻度 / 标签；恢复系列后重新计算，Canvas 与 Widget 数据标签按新布局重排。若某轴绑定的全部系列被隐藏，该轴回退到全部绑定系列的完整范围（没有绑定系列的空轴仍为 `0..1`）。当范围变化时，Y 轴值域与全部系列/标签位置由独立的刻度控制器在 **2 倍 `legendAnimationDuration`** 内按 **easeInOutCubic** 插值，同时新旧刻度标签/网格线通过 `ChartPainter.axisFromLayout` / `axisTransition` 交叉淡入淡出；图例显隐仍按 `legendAnimationDuration` 与 easeOutCubic 淡入淡出。更长且首尾缓的曲线避免大跨度刻度滑动过快；`Duration.zero` 时立即应用新范围
+- **双 Y 轴刻度固定；单 Y 轴图例切换自适应重算**：有两条 Y 轴时，两条轴始终按各自全部绑定系列计算范围，隐藏/显示系列不改变刻度与网格线（与 ECharts 双轴行为一致），系列本身仍正常淡入淡出/伸缩。只有一条 Y 轴时，隐藏系列不参与计算，Canvas/Widget 数据标签按新布局重排；若全部绑定系列被隐藏，回退到全部绑定系列的完整范围（无绑定系列的空轴仍为 `0..1`）。单轴重算采用自适应方案：
+  - **小范围变化（≤ 30%）**：Y 轴值域与系列/标签位置由独立刻度控制器在 **2 倍 `legendAnimationDuration`** 内按 **easeInOutCubic** 插值，新旧刻度标签/网格线交叉淡入淡出（`ChartPainter.axisFromLayout` / `axisTransition`）；
+  - **大范围变化（> 30%，如 600→120）**：刻度标签与网格线立即切换到最终固定位置（`ChartPainter.immediateYAxisIndices` / `axisTargetLayout`），不滑动、不产生新旧刻度叠影；系列与数据标签仍在 2 倍 `legendAnimationDuration` 内平滑移动到新比例；
+  - 图例显隐仍按 `legendAnimationDuration` 与 easeOutCubic 淡入淡出；`Duration.zero` 时立即应用变化
 - **`BarSeriesOption.barRadius` 默认值从 `4` 改为 `0`**：柱体默认直角。迁移：需要圆角时请显式设置 `barRadius`（如 `barRadius: 4`）
 - **`LegendOption.iconShape` 改为可空且默认 `null`**：图例默认跟随折线系列的 `symbolShape`（柱状或未设置 symbol 的系列用 `circle`）；显式设置 `LegendOption.iconShape` 或 `SeriesOption.legendIconShape` 仍可覆盖。迁移：需要强制圆形图例时传 `iconShape: LegendIconShape.circle`（或系列级覆盖）
 - **纯折线数值轴自动留白与稳定步长**：未指定 `min` / `max` 且数据极值恰好落在自动刻度边界时，该侧向外扩一个刻度间隔，避免极值紧贴绘图区边缘。刻度步长从 `{1, 2, 5, 10} × 10^n` 候选中选择使刻度数量最接近 `splitNumber + 1` 的步长（相同时保留较小步长），避免隐藏系列后标签密度翻倍或出现 25 / 75 / 125 这类不直观步长。显式范围与包含 0 的柱状轴不受影响
@@ -23,7 +26,7 @@
 ### 修复
 
 - axisPointer 高亮点改为跟随折线系列的 `symbolShape`（圆 / 方 / 三角 / 菱形）并随 `symbolSize` 缩放，不再始终画圆点
-- 通过图例隐藏或恢复系列后，两侧 Y 轴的刻度标签与范围不再固定不变；系列数据标签及其位置随重算后的布局同步更新
+- 单 Y 轴图表通过图例隐藏或恢复系列后，Y 轴刻度标签/范围与系列数据标签位置会同步更新；双 Y 轴图表按 ECharts 语义保持刻度固定
 
 ### 移除
 
