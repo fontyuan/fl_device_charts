@@ -331,7 +331,7 @@ class LegendOption {
   const LegendOption({
     this.show = true,
     this.spacing = 16,
-    this.iconShape = LegendIconShape.circle,
+    this.iconShape,
     this.iconSize = 10,
     this.iconBuilder,
   });
@@ -342,8 +342,9 @@ class LegendOption {
   /// 图例项之间的水平间距。
   final double spacing;
 
-  /// 图例图形类型；系列可用 [SeriesOption.legendIconShape] 单独覆盖。
-  final LegendIconShape iconShape;
+  /// 全局图例图形类型；为 null 时默认跟随系列的 symbol（折线用 [LineSeriesOption.symbolShape]，
+  /// 未设置或柱状等无 symbol 的系列用圆形）。系列可用 [SeriesOption.legendIconShape] 单独覆盖。
+  final LegendIconShape? iconShape;
 
   /// 图例图形边长。
   final double iconSize;
@@ -449,7 +450,8 @@ sealed class SeriesOption {
   /// 系列颜色，默认取 [kDefaultSeriesColors] 调色板。
   final Color? color;
 
-  /// 单独覆盖该系列在图例中的图形类型。
+  /// 单独覆盖该系列在图例中的图形类型；未设置时跟随全局 [LegendOption.iconShape]，
+  /// 全局也为 null 时折线跟随 [LineSeriesOption.symbolShape]，无 symbol 的系列用圆形。
   final LegendIconShape? legendIconShape;
 
   /// 单独覆盖该系列在图例中的自定义图形。
@@ -501,7 +503,8 @@ final class LineSeriesOption extends SeriesOption {
   /// 数据点直径。
   final double symbolSize;
 
-  /// 数据点形状；为 null 时恒为圆，不读取图例的 iconShape（与图例各自独立覆盖）。
+  /// 数据点形状；为 null 时画圆。未显式设置图例形状或全局 `LegendOption.iconShape` 时，
+  /// 图例默认跟随该形状。
   final LegendIconShape? symbolShape;
 
   /// 是否在折线下方绘制面积填充。
@@ -521,12 +524,12 @@ final class BarSeriesOption extends SeriesOption {
     super.zIndex,
     super.label,
     this.barWidth,
-    this.barRadius = 4,
+    this.barRadius = 0,
   });
 
   /// 单根柱子的宽度；为 null 时按类目带宽与柱状系列数量自动计算。
   final double? barWidth;
 
-  /// 柱子圆角半径（正值圆顶部，负值圆底部）。
+  /// 柱子圆角半径，默认 0（直角）；正值圆顶部，负值圆底部。
   final double barRadius;
 }

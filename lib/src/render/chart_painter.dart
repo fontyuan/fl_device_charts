@@ -530,8 +530,21 @@ class ChartPainter extends CustomPainter {
         continue;
       }
       final Offset center = Offset(xAxis.xOf(index), pointY);
-      canvas.drawCircle(center, 5.5, Paint()..color = surfaceColor);
-      canvas.drawCircle(center, 4, Paint()..color = option.colorOf(i));
+      // 高亮点沿用折线自己的 symbol 形状与尺寸（按默认比例略放大），保证圆/方/三角/菱形一致。
+      final LegendIconShape shape = series.symbolShape ?? LegendIconShape.circle;
+      final double size = math.max(0.0, series.symbolSize);
+      paintShapeInRect(
+        canvas,
+        Rect.fromCenter(center: center, width: size + 5, height: size + 5),
+        shape,
+        Paint()..color = surfaceColor,
+      );
+      paintShapeInRect(
+        canvas,
+        Rect.fromCenter(center: center, width: size + 2, height: size + 2),
+        shape,
+        Paint()..color = option.colorOf(i),
+      );
     }
   }
 

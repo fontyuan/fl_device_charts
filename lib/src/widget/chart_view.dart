@@ -515,7 +515,7 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
               label: option.series[i].name,
               active: !_hiddenSeries.contains(i),
               labelStyle: labelStyle,
-              shape: option.series[i].legendIconShape ?? option.legend.iconShape,
+              shape: _legendShapeFor(option, i),
               iconSize: option.legend.iconSize,
               iconBuilder: option.series[i].legendIconBuilder ?? option.legend.iconBuilder,
               onTap: () => _toggleSeries(i),
@@ -523,6 +523,22 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
         ],
       ),
     );
+  }
+
+  LegendIconShape _legendShapeFor(ChartOption option, int seriesIndex) {
+    final SeriesOption series = option.series[seriesIndex];
+    final LegendIconShape? explicit = series.legendIconShape;
+    if (explicit != null) {
+      return explicit;
+    }
+    final LegendIconShape? global = option.legend.iconShape;
+    if (global != null) {
+      return global;
+    }
+    if (series is LineSeriesOption) {
+      return series.symbolShape ?? LegendIconShape.circle;
+    }
+    return LegendIconShape.circle;
   }
 
   Widget _buildWidgetLabelLayer(BuildContext context, ChartOption option, ChartLayout layout) {
