@@ -569,7 +569,10 @@ class ChartPainter extends CustomPainter {
           ? current.plotRect.left - chartYLabelGap - painter.width
           : current.plotRect.right + chartYLabelGap;
       final double maxDy = math.max(0.0, current.size.height - painter.height);
-      final double dy = (axis.yOf(label.value) - painter.height / 2).clamp(0.0, maxDy).toDouble();
+      // 过渡期间旧/新刻度值可能暂时超出插值值域：把标签中心钳制在绘图区上下边界内，
+      // 让减小中的最小值在底部原位淡入，而不是掉到 X 轴标签区域里“消失”。
+      final double centerY = axis.yOf(label.value).clamp(current.plotRect.top, current.plotRect.bottom).toDouble();
+      final double dy = (centerY - painter.height / 2).clamp(0.0, maxDy).toDouble();
       painter.paint(canvas, Offset(math.max(0.0, dx), dy));
       painter.dispose();
     }

@@ -1,3 +1,5 @@
+import 'dart:ui' show Paragraph;
+
 import 'package:fl_device_charts/fl_device_charts.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -76,6 +78,18 @@ Finder get _canvasFinder => find.byWidgetPredicate(
 
 ChartPainter _painterOf(WidgetTester tester) {
   return tester.widget<CustomPaint>(_canvasFinder).painter! as ChartPainter;
+}
+
+class _LabelRecordingCanvas implements Canvas {
+  final List<Offset> paragraphOffsets = <Offset>[];
+
+  @override
+  void drawParagraph(Paragraph paragraph, Offset offset) {
+    paragraphOffsets.add(offset);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
 }
 
 Future<void> _pump(
@@ -572,6 +586,51 @@ void main() {
       expect(done.axisTargetLayout, isNull);
       expect(done.axisFromLayout, isNull);
       expect(done.layout.yAxes.single.ticks.max, targetTicks.max);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('minimum Y tick stays at the plot bottom while it fades in during a range expansion',
+        (WidgetTester tester) async {
+      const ChartOption option = ChartOption(
+        xAxes: <CategoryAxisOption>[
+          CategoryAxisOption(data: <String>['一', '二']),
+        ],
+        series: <SeriesOption>[
+          LineSeriesOption(name: '低', data: <num>[60, 90]),
+          LineSeriesOption(name: '高', data: <num>[110, 280]),
+        ],
+      );
+      await _pump(
+        tester,
+        option,
+        legendAnimationDuration: const Duration(milliseconds: 200),
+      );
+      expect(_painterOf(tester).layout.yAxes.single.ticks.min, 50);
+      await tester.tap(find.byKey(const ValueKey<String>('fl_device_charts_legend_0')));
+      await tester.pumpAndSettle();
+      expect(_painterOf(tester).layout.yAxes.single.ticks.min, 100);
+
+      // 恢复低值系列：最小值 100 -> 50，属于 ≤30% 的平滑范围变化。
+      await tester.tap(find.byKey(const ValueKey<String>('fl_device_charts_legend_0')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      final ChartPainter mid = _painterOf(tester);
+      expect(mid.axisFromLayout, isNotNull);
+      expect(mid.immediateYAxisIndices, isEmpty);
+      expect(mid.layout.yAxes.single.ticks.min, lessThan(100));
+      expect(mid.layout.yAxes.single.ticks.min, greaterThan(50));
+
+      final _LabelRecordingCanvas canvas = _LabelRecordingCanvas();
+      mid.paint(canvas, mid.layout.size);
+      final Rect plot = mid.layout.plotRect;
+      final List<Offset> leftLabels =
+          canvas.paragraphOffsets.where((Offset offset) => offset.dx < plot.left).toList();
+      expect(leftLabels, isNotEmpty);
+      // 新进入的最小刻度标签被钳制在绘图区底边淡入，不会掉到 X 轴标签区域里。
+      for (final Offset offset in leftLabels) {
+        expect(offset.dy, lessThanOrEqualTo(plot.bottom + 1e-6));
+      }
+      expect(leftLabels.any((Offset offset) => offset.dy > plot.bottom - 24), isTrue);
       expect(tester.takeException(), isNull);
     });
 
