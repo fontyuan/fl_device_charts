@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:fl_device_charts/src/core/nice_ticks.dart';
 import 'package:fl_device_charts/src/model/chart_option.dart';
 import 'package:fl_device_charts/src/model/chart_validation.dart';
+import 'package:fl_device_charts/src/render/series_stack.dart';
 import 'package:fl_device_charts/src/render/zoom_window.dart';
 import 'package:flutter/material.dart';
 
@@ -263,32 +264,88 @@ ChartLayout computeChartLayout({
   final List<double> yLabelWidths = <double>[];
   double maxLeftLabelWidth = 0;
   double maxRightLabelWidth = 0;
+  final Map<StackGroupKey, List<int>> stackGroups = buildStackGroups(option);
   for (int j = 0; j < option.yAxes.length; j++) {
     final ValueAxisOption axis = option.yAxes[j];
     final List<double> values = <double>[];
     final bool followVisibleSeries = option.yAxes.length == 1;
     bool hasVisibleBoundSeries = false;
-    for (int i = 0; i < option.series.length; i++) {
-      if (followVisibleSeries && hiddenSeries.contains(i)) {
-        continue;
+    final List<MapEntry<StackGroupKey, List<int>>> axisStackGroups = <MapEntry<StackGroupKey, List<int>>>[
+      for (final MapEntry<StackGroupKey, List<int>> entry in stackGroups.entries)
+        if (entry.key.yAxisIndex == j) entry,
+    ];
+
+    void addStackGroupValues(Iterable<int> members) {
+      int maxLength = 0;
+      for (final int seriesIndex in members) {
+        maxLength = math.max(maxLength, option.series[seriesIndex].data.length);
       }
+      for (int k = 0; k < maxLength; k++) {
+        double positive = 0;
+        double negative = 0;
+        bool anyFinite = false;
+        for (final int seriesIndex in members) {
+          final List<num?> data = option.series[seriesIndex].data;
+          final num? value = k < data.length ? data[k] : null;
+          if (value != null && value.isFinite) {
+            anyFinite = true;
+            if (value > 0) {
+              positive += value.toDouble();
+            } else if (value < 0) {
+              negative += value.toDouble();
+            }
+          }
+        }
+        if (!anyFinite) {
+          continue;
+        }
+        if (positive > 0) {
+          values.add(positive);
+        }
+        if (negative < 0) {
+          values.add(negative);
+        }
+        if (positive <= 0 && negative >= 0) {
+          values.add(0);
+        }
+      }
+    }
+
+    for (int i = 0; i < option.series.length; i++) {
       final SeriesOption series = option.series[i];
       if (series.yAxisIndex != j) {
         continue;
       }
-      hasVisibleBoundSeries = true;
+      final bool visible = !followVisibleSeries || !hiddenSeries.contains(i);
+      if (visible) {
+        hasVisibleBoundSeries = true;
+      }
+      if (!visible || isStackedSeries(series)) {
+        continue;
+      }
       for (final num? value in series.data) {
         if (value != null && value.isFinite) {
           values.add(value.toDouble());
         }
       }
     }
-    // 仅当该轴绑定的系列全部被图例隐藏时，回退到全部绑定系列的完整范围，
-    // 避免刻度从有意义的数值范围跌落到无意义的 0..1；可见系列只是没有有限值时
-    // 保持空轴 0..1，不借用隐藏系列的数据；没有绑定系列的空轴同样保持 0..1。
+    for (final MapEntry<StackGroupKey, List<int>> entry in axisStackGroups) {
+      final List<int> visibleMembers = <int>[
+        for (final int seriesIndex in entry.value)
+          if (!followVisibleSeries || !hiddenSeries.contains(seriesIndex)) seriesIndex,
+      ];
+      if (visibleMembers.isEmpty) {
+        continue;
+      }
+      addStackGroupValues(visibleMembers);
+    }
+    // 仅当该轴绑定的系列全部被图例隐藏时，回退到全部绑定系列的完整范围；
+    // 可见系列只是没有有限值时保持空轴 0..1，不借用隐藏系列的数据。
     if (followVisibleSeries && !hasVisibleBoundSeries) {
-      for (final SeriesOption series in option.series) {
-        if (series.yAxisIndex != j) {
+      values.clear();
+      for (int i = 0; i < option.series.length; i++) {
+        final SeriesOption series = option.series[i];
+        if (series.yAxisIndex != j || isStackedSeries(series)) {
           continue;
         }
         for (final num? value in series.data) {
@@ -296,6 +353,9 @@ ChartLayout computeChartLayout({
             values.add(value.toDouble());
           }
         }
+      }
+      for (final MapEntry<StackGroupKey, List<int>> entry in axisStackGroups) {
+        addStackGroupValues(entry.value);
       }
     }
     final ValueAxisTicks ticks = buildValueAxisTicks(

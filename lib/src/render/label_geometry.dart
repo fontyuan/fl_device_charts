@@ -192,6 +192,40 @@ class LabelGeometry {
     return Rect.fromLTRB(centerX - barWidth / 2, top, centerX + barWidth / 2, bottom);
   }
 
+  /// 堆叠柱体中一段柱体的矩形（画布坐标）。
+  ///
+  /// [baseValue]/[topValue] 为已经计入当前动画与显隐因子的堆叠基线与累计值，
+  /// 因此不再二次乘显隐因子；柱宽/槽位公式与 [barRect] 相同。
+  static Rect stackedBarRect({
+    required BarSeriesOption series,
+    required int dataIndex,
+    required double baseValue,
+    required double topValue,
+    required XAxisLayout xAxis,
+    required YAxisLayout yAxis,
+    required int slot,
+    required int slotCount,
+    required Rect plotRect,
+  }) {
+    final double bandStep = xAxis.bandStep;
+    if (xAxis.totalCount <= 0 || bandStep <= 0 || slotCount <= 0) {
+      return Rect.zero;
+    }
+    final double defaultWidth = bandStep * 0.64 / slotCount;
+    final double maxWidth = bandStep * 0.8 / slotCount;
+    final double barWidth = math.min(series.barWidth ?? defaultWidth, maxWidth);
+    if (barWidth <= 0) {
+      return Rect.zero;
+    }
+    final double groupWidth = barWidth * slotCount;
+    final double centerX = xAxis.xOf(dataIndex) - groupWidth / 2 + barWidth * (slot + 0.5);
+    final double baseY = yAxis.yOf(baseValue).clamp(plotRect.top, plotRect.bottom).toDouble();
+    final double topY = yAxis.yOf(topValue).clamp(plotRect.top, plotRect.bottom).toDouble();
+    final double top = math.min(baseY, topY);
+    final double bottom = math.max(baseY, topY);
+    return Rect.fromLTRB(centerX - barWidth / 2, top, centerX + barWidth / 2, bottom);
+  }
+
   /// 首选标签矩形：`resolvedPosition` 必须是 [resolvePosition] 的结果（非 auto）；
   /// `labelSize` 为实测宽高；间隔固定使用 [chartDataLabelGap]。返回未做边缘内移的首选矩形。
   static Rect preferredRect({

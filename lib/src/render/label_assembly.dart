@@ -4,6 +4,7 @@ import 'package:fl_device_charts/src/model/chart_option.dart';
 import 'package:fl_device_charts/src/render/chart_layout.dart';
 import 'package:fl_device_charts/src/render/label_geometry.dart';
 import 'package:fl_device_charts/src/render/series_order.dart';
+import 'package:fl_device_charts/src/render/series_stack.dart';
 
 /// 单个可见标签项的装配结果（Canvas 文本与 Widget 标签共用）。
 class LabelItemPlan {
@@ -45,6 +46,12 @@ List<LabelItemPlan> buildVisibleLabelItems({
   required bool forWidgetLabels,
 }) {
   final List<LabelItemPlan> items = <LabelItemPlan>[];
+  final SeriesStackResolver stackResolver = SeriesStackResolver(
+    option: option,
+    fromData: fromData,
+    progress: progress,
+    visibility: visibility,
+  );
   for (final int seriesIndex in seriesDrawOrder(option)) {
     final SeriesOption series = option.series[seriesIndex];
     final LabelOption label = series.label;
@@ -61,36 +68,55 @@ List<LabelItemPlan> buildVisibleLabelItems({
       visibilityFactor: factor,
     );
     for (final int dataIndex in indices) {
-      final double? animated = LabelGeometry.animatedValue(
-        fromData: fromData,
-        series: series,
-        seriesIndex: seriesIndex,
-        dataIndex: dataIndex,
-        progress: progress,
-      );
-      if (animated == null) {
-        continue;
+      final bool stacked = isStackedSeries(series);
+      final StackedValue? stackValue = stacked ? stackResolver.resolve(seriesIndex, dataIndex) : null;
+      double? animated;
+      if (!stacked) {
+        animated = LabelGeometry.animatedValue(
+          fromData: fromData,
+          series: series,
+          seriesIndex: seriesIndex,
+          dataIndex: dataIndex,
+          progress: progress,
+        );
+        if (animated == null) {
+          continue;
+        }
       }
       final num rawValue = series.data[dataIndex]!;
       final bool isBar = series is BarSeriesOption;
       final Rect anchor;
       if (series is BarSeriesOption) {
-        anchor = LabelGeometry.barRect(
-          series: series,
-          dataIndex: dataIndex,
-          animatedValue: animated,
-          visibilityFactor: factor,
-          xAxis: xAxis,
-          yAxis: yAxis,
-          slot: barLayout.slots[seriesIndex],
-          slotCount: barLayout.counts[series.xAxisIndex] ?? 1,
-          plotRect: layout.plotRect,
-        );
+        if (stacked) {
+          anchor = LabelGeometry.stackedBarRect(
+            series: series,
+            dataIndex: dataIndex,
+            baseValue: stackValue!.base,
+            topValue: stackValue.top,
+            xAxis: xAxis,
+            yAxis: yAxis,
+            slot: barLayout.slots[seriesIndex],
+            slotCount: barLayout.counts[series.xAxisIndex] ?? 1,
+            plotRect: layout.plotRect,
+          );
+        } else {
+          anchor = LabelGeometry.barRect(
+            series: series,
+            dataIndex: dataIndex,
+            animatedValue: animated!,
+            visibilityFactor: factor,
+            xAxis: xAxis,
+            yAxis: yAxis,
+            slot: barLayout.slots[seriesIndex],
+            slotCount: barLayout.counts[series.xAxisIndex] ?? 1,
+            plotRect: layout.plotRect,
+          );
+        }
       } else if (series is LineSeriesOption) {
         anchor = LabelGeometry.lineAnchorRect(
           series: series,
           dataIndex: dataIndex,
-          animatedValue: animated,
+          animatedValue: stacked ? stackValue!.top : animated!,
           xAxis: xAxis,
           yAxis: yAxis,
         );

@@ -1,4 +1,5 @@
 import 'package:fl_device_charts/src/model/chart_option.dart';
+import 'package:fl_device_charts/src/render/series_stack.dart';
 
 /// 系列绘制顺序的唯一排序器：按 `(zIndex 升序, 声明索引升序)` 稳定排序。
 ///
@@ -13,34 +14,42 @@ List<int> seriesDrawOrder(ChartOption option) {
   return order;
 }
 
-/// 柱状槽位布局计划：同一 X 轴上的柱状系列按声明顺序共享槽位，与 `zIndex` 无关。
+/// 柱状槽位布局计划：同一 X 轴上的柱状系列按声明顺序占槽位；同 `stack` 分组合并为一个槽位。
+/// 槽位只与声明顺序有关，与 `zIndex` 无关。
 class BarSlotLayout {
   const BarSlotLayout({required this.slots, required this.counts});
 
   /// 每个系列索引对应的槽位序号；非柱状系列为 0。
   final List<int> slots;
 
-  /// 每个 `xAxisIndex` 下的柱状系列总数。
+  /// 每个 `xAxisIndex` 下的槽位总数（每个堆叠组或单个非堆叠柱系列占一个槽位）。
   final Map<int, int> counts;
 }
 
 /// 计算柱状槽位布局，供 `ChartPainter` 绘制柱体与 `ChartView` 的 Widget 标签定位共用。
 BarSlotLayout computeBarSlotLayout(ChartOption option) {
   final Map<int, int> counts = <int, int>{};
-  for (final SeriesOption series in option.series) {
-    if (series is BarSeriesOption) {
-      counts[series.xAxisIndex] = (counts[series.xAxisIndex] ?? 0) + 1;
-    }
-  }
   final Map<int, int> nextSlots = <int, int>{};
+  final Map<StackGroupKey, int> stackSlots = <StackGroupKey, int>{};
   final List<int> slots = List<int>.filled(option.series.length, 0);
   for (int i = 0; i < option.series.length; i++) {
     final SeriesOption series = option.series[i];
     if (series is BarSeriesOption) {
-      final int slot = nextSlots[series.xAxisIndex] ?? 0;
+      final StackGroupKey? key = stackGroupKeyOf(series);
+      int? slot;
+      if (key != null) {
+        slot = stackSlots[key];
+      }
+      if (slot == null) {
+        slot = nextSlots[series.xAxisIndex] ?? 0;
+        nextSlots[series.xAxisIndex] = slot + 1;
+        if (key != null) {
+          stackSlots[key] = slot;
+        }
+      }
       slots[i] = slot;
-      nextSlots[series.xAxisIndex] = slot + 1;
     }
   }
+  counts.addAll(nextSlots);
   return BarSlotLayout(slots: slots, counts: counts);
 }
