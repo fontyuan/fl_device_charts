@@ -188,7 +188,7 @@ const ValueAxisOption(
 - 每个数值 Y 轴默认都绘制自己的 `splitLine`；可分别用 `SplitLineOption(show: false)` 关闭。分类 X 轴没有 `splitLine`，不画竖向网格线。
 - 每条 X 轴有自己独立的 `data` 与带宽；共享同一个 `dataZoom` 窗口比例，按各自类目数换算可见范围。空类目的 X 轴合法，但不画点、柱、标签或高亮点。
 
-`formatAxisNumber` 默认规则：`|v| >= 1e8` → `1.23亿`；`>= 1e4` → `1.25万`；其余千分位 + 最多 4 位小数去尾零（如 `1,200`、`12.5`）。刻度算法使用 `{1, 2, 2.5, 5, 10} × 10^n`。
+`formatAxisNumber` 默认规则：`|v| >= 1e8` → `1.23亿`；`>= 1e4` → `1.25万`；其余千分位 + 最多 4 位小数去尾零（如 `1,200`、`12.5`）。刻度间隔从 `{1, 2, 2.5, 5, 10} × 10^n` 候选中选择，优先使刻度数量最接近 `splitNumber + 1`（刻度数相差不超过 1 个时保留更小步长），避免隐藏 / 恢复系列时标签突然变密。
 
 ### 系列
 
@@ -659,7 +659,7 @@ kDefaultSeriesColors, chartYLabelGap, chartXLabelGap, chartAxisNameGap
 ```bash
 flutter pub get             # 若本机镜像源受限，改用 flutter pub get --offline
 flutter analyze             # 期望：No issues found!
-flutter test                # 当前 90 项测试：算法、布局、双轴、数据标签、symbol、zIndex、交互
+flutter test                # 当前 92 项测试：算法、布局、双轴、数据标签、symbol、zIndex、交互
 
 cd example
 flutter pub get

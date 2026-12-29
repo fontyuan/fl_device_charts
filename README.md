@@ -188,7 +188,7 @@ Axis rules:
 - Every value Y axis draws its own `splitLine` by default and can opt out with `SplitLineOption(show: false)`. Category X axes have no `splitLine` and draw no vertical grid lines.
 - Every X axis has its own `data` and band width; all X axes share the same `dataZoom` ratio, converted to each axis's category count. An X axis with empty `data` is valid and draws no points, bars, labels or highlights.
 
-`formatAxisNumber` rules: `|v| >= 1e8` → `1.23亿`; `>= 1e4` → `1.25万`; otherwise thousands separators with up to 4 decimals and trailing zeros trimmed (e.g. `1,200`, `12.5`). Tick intervals use `{1, 2, 2.5, 5, 10} × 10^n`.
+`formatAxisNumber` rules: `|v| >= 1e8` → `1.23亿`; `>= 1e4` → `1.25万`; otherwise thousands separators with up to 4 decimals and trailing zeros trimmed (e.g. `1,200`, `12.5`). Tick intervals use `{1, 2, 2.5, 5, 10} × 10^n`; among candidates the step whose tick count is closest to `splitNumber + 1` wins (a smaller step is kept when counts differ by at most one tick), so hiding/restoring a series does not double label density.
 
 ### Series
 
@@ -659,7 +659,7 @@ Every public class and field has Chinese dartdoc comments visible on hover in yo
 ```bash
 flutter pub get             # use flutter pub get --offline if your mirror is restricted
 flutter analyze             # expected: No issues found!
-flutter test                # currently 90 tests: algorithms, layout, dual axes, labels, symbols, zIndex, interaction
+flutter test                # currently 92 tests: algorithms, layout, dual axes, labels, symbols, zIndex, interaction
 
 cd example
 flutter pub get

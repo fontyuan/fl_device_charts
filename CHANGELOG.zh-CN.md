@@ -17,7 +17,7 @@
 - **图例切换重算 Y 轴**：隐藏系列不参与两条 Y 轴的范围 / 刻度 / 标签；恢复系列后重新计算，Canvas 与 Widget 数据标签按新布局重排。若某轴全部系列被隐藏，该轴回退为 `0..1`
 - **`BarSeriesOption.barRadius` 默认值从 `4` 改为 `0`**：柱体默认直角。迁移：需要圆角时请显式设置 `barRadius`（如 `barRadius: 4`）
 - **`LegendOption.iconShape` 改为可空且默认 `null`**：图例默认跟随折线系列的 `symbolShape`（柱状或未设置 symbol 的系列用 `circle`）；显式设置 `LegendOption.iconShape` 或 `SeriesOption.legendIconShape` 仍可覆盖。迁移：需要强制圆形图例时传 `iconShape: LegendIconShape.circle`（或系列级覆盖）
-- **纯折线数值轴自动留白**：未指定 `min` / `max` 且数据极值恰好落在自动刻度边界时，该侧向外扩一个刻度间隔，避免极值紧贴绘图区边缘。显式范围与包含 0 的柱状轴不受影响
+- **纯折线数值轴自动留白与稳定步长**：未指定 `min` / `max` 且数据极值恰好落在自动刻度边界时，该侧向外扩一个刻度间隔，避免极值紧贴绘图区边缘。刻度步长从 `{1, 2, 2.5, 5, 10} × 10^n` 候选中选择，使刻度数量最接近 `splitNumber + 1`（相差不超过 1 个时保留更小步长），避免隐藏系列后标签密度翻倍。显式范围与包含 0 的柱状轴不受影响
 - 示例说明同步更新：单轴 Tooltip、图例联动 Y 轴重算、柱体默认直角、图例跟随 symbol 与 Tooltip 外部点击隐藏
 
 ### 修复
