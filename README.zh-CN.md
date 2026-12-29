@@ -183,8 +183,8 @@ const ValueAxisOption(
 
 - `xAxes`、`yAxes` 长度必须为 1 或 2；两条轴最终落在同一侧（例如都显式 `bottom`）会抛 `ArgumentError`。
 - 索引 0 未指定位置时 X 默认 `bottom`、Y 默认 `left`；索引 1 未指定时取索引 0 已解析位置的相反侧。
-- 每条 Y 轴按绑定到它（`yAxisIndex`）的系列自动计算刻度和范围；该轴若含可见柱状系列则自动包含 0 基线。**只有一条 Y 轴时**，图例隐藏的系列不参与计算，因此每次切换图例都会重算刻度与标签；全部绑定系列都被隐藏时回退到全部绑定系列的完整范围而不是 `0..1`（无绑定系列的空轴仍为 `0..1`）。**有两条 Y 轴时**，两条轴始终使用各自全部绑定系列（不受图例显隐影响），切换图例只改变系列显隐，刻度范围保持固定。两条 Y 轴不强制刻度对齐。
-- **自动留白**：仅折线（该轴没有可见柱状系列且至少有一个有限值）且未指定 `min` / `max` 时，如果数据极值恰好落在自动刻度边界上，该侧向外再扩一个刻度间隔，避免最高/最低折线及其数据点紧贴绘图区边缘。显式 `min` / `max` 与包含 0 的柱状轴不额外扩展（最高柱仍可能接触顶部刻度）。
+- 每条 Y 轴按绑定到它（`yAxisIndex`）的系列自动计算刻度和范围；只要该轴绑定了**任意柱状系列**（即使当前被图例隐藏），自动范围仍保留 0 基线。**只有一条 Y 轴时**，由可见系列决定范围，因此切换图例会重算刻度与标签；全部绑定系列都被隐藏时回退到全部绑定系列的完整范围而不是 `0..1`（无绑定系列的空轴仍为 `0..1`）。因此隐藏柱状系列不会让最小值掉到 100 这类非零基线。**有两条 Y 轴时**，两条轴始终使用各自全部绑定系列（不受图例显隐影响），切换图例只改变系列显隐，刻度范围保持固定。两条 Y 轴不强制刻度对齐。
+- **自动留白**：仅折线（该轴没有绑定柱状系列且至少有一个有限值）且未指定 `min` / `max` 时，如果数据极值恰好落在自动刻度边界上，该侧向外再扩一个刻度间隔，避免最高/最低折线及其数据点紧贴绘图区边缘。显式 `min` / `max` 与包含 0 的柱状轴不额外扩展（最高柱仍可能接触顶部刻度）。
 - 每个数值 Y 轴默认都绘制自己的 `splitLine`；可分别用 `SplitLineOption(show: false)` 关闭。分类 X 轴没有 `splitLine`，不画竖向网格线。
 - 每条 X 轴有自己独立的 `data` 与带宽；共享同一个 `dataZoom` 窗口比例，按各自类目数换算可见范围。空类目的 X 轴合法，但不画点、柱、标签或高亮点。
 
@@ -238,7 +238,7 @@ const BarSeriesOption(
 - 折线遇到 `null` / 非有限数会断开；只有单个有效点的段不连线（`showSymbol: true` 时绘制点；`showSymbol: false` 时保留半径等于 `lineWidth` 的兜底圆点，不受 `symbolShape` 影响）。
 - 折线的数据点形状默认是圆形（`symbolShape: null`）；设置 `symbolShape` 会同时改变数据点，并默认同步到图例图标与 axisPointer 高亮点形状。图例形状优先级：系列 `legendIconShape` → 全局 `LegendOption.iconShape` → 折线 `symbolShape` → 圆形（柱状等无 symbol 系列回退为圆形）；自定义图标 builder 优先于形状（系列 `legendIconBuilder` → 全局 `LegendOption.iconBuilder`）。
 - 柱状槽位按 **X 轴**分组：同一 `xAxisIndex` 的所有柱状系列（无论绑定左轴还是右轴）按系列声明顺序并排占槽位；不同 X 轴各自计算槽位。槽位与柱宽不随图例隐藏或 `zIndex` 重排而变化。
-- 只要某条 Y 轴绑定了可见柱状系列，该 Y 轴范围自动包含 0 基线。
+- 只要某条 Y 轴绑定了柱状系列（即使当前被图例隐藏），该 Y 轴范围自动包含 0 基线。
 - 柱体默认直角（`barRadius` 默认 `0`）；需要圆角时请显式设置 `barRadius`，正值圆顶部、负值圆底部。
 - 多系列默认按 `kDefaultSeriesColors`（ECharts 九色调色板）依次取色。
 - `zIndex` 只影响系列绘制层叠（同一系列的面积、折线、数据点与 Canvas 文本标签作为一层一起绘制）；不影响图例、Tooltip 顺序、柱状槽位与柱宽，也不参与坐标轴 / 网格 / 十字线排序。
@@ -662,7 +662,7 @@ kDefaultSeriesColors, chartYLabelGap, chartXLabelGap, chartAxisNameGap
 ```bash
 flutter pub get             # 若本机镜像源受限，改用 flutter pub get --offline
 flutter analyze             # 期望：No issues found!
-flutter test                # 当前 96 项测试：算法、布局、双轴、数据标签、symbol、zIndex、交互
+flutter test                # 当前 97 项测试：算法、布局、双轴、数据标签、symbol、zIndex、交互
 
 cd example
 flutter pub get
