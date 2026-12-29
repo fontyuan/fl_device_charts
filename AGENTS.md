@@ -16,7 +16,7 @@ flutter analyze
 flutter test
 ```
 
-- 期望：两处 analyze 均为 `No issues found!`，测试全部通过（当前根目录 80 项、example 1 项，以实际输出为准）。
+- 期望：两处 analyze 均为 `No issues found!`，测试全部通过（当前根目录 90 项、example 1 项，以实际输出为准）。
 - 镜像源受限时可用 `flutter pub get --offline`。
 - 不要通过放宽 lint、跳过断言或删除测试来让检查变绿；测试失败先修根因。
 - 本地工具链为 Flutter 3.38.2 / Dart 3.10.0。`pubspec.yaml` 中的 `flutter: '>=3.27.0'` 是对外声明的最低支持版本，验证一律以 3.38.2 为准。
@@ -53,8 +53,11 @@ flutter test
 - **零第三方运行时依赖**、纯 Canvas 绘制、无原生通道；`dependencies` 只有 Flutter SDK。
 - **数据变化传新实例**：`_ChartViewState.didUpdateWidget` 用 `_sameSeriesData` 比对系列数据来启动过渡动画，原地修改旧 option 不会触发重绘动画。
 - **跟随主题、RTL 与字体缩放**：颜色与文字取 `Theme`（`gridColor`、`axisLabelStyle` 等仅作覆盖）；painter 已接收 `TextScaler` 与 `TextDirection`，新增绘制要继续尊重它们，不硬编码白色 / 黑色。
-- **双轴**：`xAxes`、`yAxes` 各 1～2 条；位置默认 0→bottom/left、1→相反侧，冲突抛 `ArgumentError`；每条 X 轴独立 `data` 与带宽并共享 dataZoom 比例，每条 Y 轴独立 ticks 与 `splitLine.show`（默认 true，只有数值 Y 轴有）。系列按 `xAxisIndex` / `yAxisIndex` 绑定；同一 X 轴的柱状系列（跨左右 Y 轴）共享槽位，不同 X 轴各自分组。空类目 X 轴使用零哨兵（`lastIndex = -1`、`bandStep = 0`、`xOf` 为 NaN、`indexAtX` 为 null），不得除零。
-- **dataZoom**：只遍历所绑 `XAxisLayout` 的可见类目（`firstIndex..lastIndex`），窗口外数据不参与计算与绘制（折线可为衔接多读至多 1 个相邻锚点，由 `clipRect` 裁剪）；仅支持平移，窗口宽度由 `start` / `end` 决定，各 Y 轴不随窗口重算；归一化顺序：非有限直接回退 `0..1`，有限值 clamp 到 `[0,1]` 后若 `end <= start` 再回退。平移不清空激活索引，但十字线 / 高亮点 / Tooltip 按当前窗口过滤。
+- **双轴**：`xAxes`、`yAxes` 各 1～2 条；位置默认 0→bottom/left、1→相反侧，冲突抛 `ArgumentError`；每条 X 轴独立 `data` 与带宽并共享 dataZoom 比例，每条 Y 轴独立 ticks 与 `splitLine.show`（默认 true，只有数值 Y 轴有）。系列按 `xAxisIndex` / `yAxisIndex` 绑定；同一 X 轴的柱状系列（跨左右 Y 轴）共享槽位，不同 X 轴各自分组。空类目 X 轴使用零哨兵（`lastIndex = -1`、`bandStep = 0`、`xOf` 为 NaN、`indexAtX` 为 null），不得除零。**每次点击只激活一条 X 轴**（`_activeIndices` 其余槽位为 null）：按绘制顺序逆序命中折线点（距离 ≤ `max(symbolSize + 6, 14)`）或柱体矩形（容差 2px），命中即取其 `xAxisIndex`；未命中任何系列时取类目中心最近的轴，距离相同取较小轴索引；隐藏或显隐因子 ≤ 0.001 的系列跳过。只画一条 axisPointer、只在一个 Tooltip 分组中返回该轴系列。
+- **Y 轴范围与留白**：`computeChartLayout` 的 `hiddenSeries` 可选集合把被图例隐藏的系列排除在 Y 轴数据外（`ChartView` 传 `_hiddenSeries`），因此切换图例会立即重算两侧 Y 轴刻度/标签；全部系列隐藏的轴回退 `0..1`。`buildValueAxisTicks` 在 `includeZero == false`、`min`/`max` 未显式指定且数据极值恰好落在自动刻度边界时，该侧向外扩一个刻度间隔（纯折线自动留白）；显式边界与含柱状系列的轴不加留白。
+- **dataZoom**：只遍历所绑 `XAxisLayout` 的可见类目（`firstIndex..lastIndex`），窗口外数据不参与计算与绘制（折线可为衔接多读至多 1 个相邻锚点，由 `clipRect` 裁剪）；仅支持平移，窗口宽度由 `start` / `end` 决定，各 Y 轴不随窗口重算；归一化顺序：非有限直接回退 `0..1`，有限值 clamp 到 `[0,1]` 后若 `end <= start` 再回退。`dismissMode == alwaysShow` 时平移/点击滑块不清空激活索引，但十字线 / 高亮点 / Tooltip 按当前窗口过滤；默认 `tapOutside` 下在 Tooltip 卡片外按下指针（含拖动绘图区 / 点击滑块）会清空激活索引并隐藏 Tooltip。
+- **Tooltip 关闭行为**：`TooltipOption.dismissMode` 默认 `TooltipDismissMode.tapOutside`；可见时用 `TapRegion`（`HitTestBehavior.opaque`，内部 `IgnorePointer`）包住卡片，点击卡片内部不隐藏且不穿透到图表，卡片外任意 pointer-down 通过 `_hideTooltip` 清空 `_activeIndices`。`TooltipDismissMode.alwaysShow` 不挂 TapRegion，保持到下一次绘图区点击或 `tooltip.show = false`。点击另一绘图区数据点时 TapRegion 先清空、随后 GestureDetector 的 `_handlePointer` 建立新命中（旧 Tooltip 被新 Tooltip 替换）。
+- **系列视觉默认值**：`BarSeriesOption.barRadius` 默认 `0`（直角），显式设置才圆角（堆叠时仍只圆最外端）；折线 `symbolShape` 为 null 时画圆；图例形状优先级 `SeriesOption.legendIconShape` → `LegendOption.iconShape`（可空，默认 null）→ 折线 `symbolShape` → `circle`；图例 `legendIconBuilder` 优先于 `iconShape`。axisPointer 高亮点使用该系列 `symbolShape` 与 `symbolSize + 5`（surface 外圈）/ `symbolSize + 2`（系列色内点）两枚 `paintShapeInRect` 绘制，不再固定画圆。
 - **数据标签**：默认关闭（`label.show = false`），默认文本为原始 `value.toString()`（不是轴格式）；只有「可见标签项」（几何候选 ∧ `label.show` ∧ 显隐因子 `> 0.001`）才调用 `formatter` / `builder`。`builder` 优先于 `formatter`；值为 0 的柱状项不画柱但在开启标签时显示 `"0"`。`hideOverlap` 只作用于开启它的 Canvas 纯文本标签，按排序器逆序贪心保留。
 - **Widget 标签**：永远在全部 Canvas 内容之上，不受 `zIndex` 遮挡，不参与 `hideOverlap`，包在 `IgnorePointer` 中；叠层挂载只看结构条件（任一 `label.show && label.builder != null`），与显隐因子无关，监听 `_repaint` 每个动画 tick 重建（值保持最终值），纯 Canvas 动画不重建 Widget 树；`builder` 每次对可见标签项调用一次且需幂等。
 - **挂载与裁剪**：Widget 标签层是 `Positioned.fromRect(rect: plotRect)` 内包 `ClipRect`，本地原点即 `plotRect.topLeft`；几何函数一律画布坐标，`positionChild` 时才减去 `plotRect.topLeft`。delegate 使用真实签名 `performLayout(Size size)` 且子项用无约束布局取自然尺寸。
@@ -73,7 +76,7 @@ flutter test
 
 - 刻度、比例尺、数值格式化等纯算法 → `test/nice_ticks_test.dart`、`test/scale_test.dart`。
 - 组件行为（渲染、动画、dataZoom、图例、Tooltip、空态、主题）→ `test/chart_view_test.dart`：用 `MaterialApp` + 固定 `SizedBox` 包裹 `ChartView`，通过 `find.byWidgetPredicate` 取 `painter is ChartPainter` 的 `CustomPaint` 断言，用 `tester.pumpAndSettle()` 推进动画。
-- 双轴布局/校验/分组 Tooltip/状态迁移 → `test/dual_axis_test.dart`；`ChartView` 的 dataZoom 归一化回归在 `test/chart_view_test.dart`；标签几何单测 → `test/label_geometry_test.dart`（直接 import `src/render/label_geometry.dart`）；标签绘制/Widget 层/生命周期 → `test/label_test.dart`；symbol → `test/symbol_test.dart`；zIndex → `test/z_index_test.dart`；图例图标几何 → `test/legend_icon_test.dart`。
+- 双轴布局/校验/单轴命中与分组 Tooltip/图例重算 Y 轴/状态迁移 → `test/dual_axis_test.dart`；`ChartView` 的 dataZoom 归一化回归与 Tooltip `dismissMode`（卡片内外点击）→ `test/chart_view_test.dart`；`barRadius` 默认直角与显式圆角 → `test/bar_style_test.dart`；刻度自动留白 → `test/nice_ticks_test.dart`；标签几何单测 → `test/label_geometry_test.dart`（直接 import `src/render/label_geometry.dart`）；标签绘制/Widget 层/生命周期 → `test/label_test.dart`；symbol 数据点、图例跟随与 axisPointer 高亮点形状 → `test/symbol_test.dart`；zIndex → `test/z_index_test.dart`；图例图标几何 → `test/legend_icon_test.dart`。
 - 示例冒烟 → `example/test/widget_test.dart`（渲染 6 张图、点图例、切换暗色主题）。
 - 修 bug 先补能复现的失败测试；新功能在其归属层补测试。
 

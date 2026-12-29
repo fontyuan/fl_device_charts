@@ -2,6 +2,37 @@
 
 English | [简体中文](CHANGELOG.zh-CN.md)
 
+## 0.3.0
+
+### Added
+
+- Tooltip dismiss behavior: `TooltipDismissMode` (`tapOutside` / `alwaysShow`) and `TooltipOption.dismissMode`, default `TooltipDismissMode.tapOutside`
+  - `tapOutside` wraps the Tooltip card in a `TapRegion`: tapping the card keeps the Tooltip; any pointer-down outside the card (plot margins, legend, slider, other widgets, app bar) hides it and clears the crosshair and highlights. Tapping another plot point closes the old Tooltip and opens a new one for that hit
+  - `alwaysShow` keeps the Tooltip displayed until the next plot tap or `TooltipOption.show` becomes false; panning and slider interactions keep the active selection
+- `computeChartLayout(..., hiddenSeries: ...)`: optional set of hidden series indices (default empty) used to compute Y axis ticks and labels from visible series
+
+### Changed
+
+- **Dual-axis selection is now single-axis per tap**: tapping a line point or bar activates only that series' X axis; tapping a blank plot area selects the X axis whose nearest category center is closest (ties pick the lower axis index). Only one axisPointer line, one set of axis highlights and one Tooltip group are produced; the other `activeIndices` slots remain `null`. Migration: previously tapping selected every X axis and emitted two Tooltip groups; now tap a series on the other axis to switch
+- **Legend toggles rescale Y axes**: hidden series are excluded from Y range/ticks/labels on both axes; restoring a series recomputes them, and Canvas/Widget data labels follow the new layout. If every series on an axis is hidden, that axis falls back to `0..1`
+- **`BarSeriesOption.barRadius` default changed from `4` to `0`**: bars are square-cornered by default. Migration: set `barRadius` explicitly (for example `barRadius: 4`) to restore rounded positive tops / negative bottoms
+- **`LegendOption.iconShape` is now nullable and defaults to `null`**: legend icons follow the line series' `symbolShape` by default (bars and unset symbols use `circle`); explicit `LegendOption.iconShape` or `SeriesOption.legendIconShape` still override it. Migration: pass `iconShape: LegendIconShape.circle` (or a per-series override) to force the previous circular legend
+- **Auto headroom for line-only value axes**: when `min` / `max` are omitted and a line-only axis has data landing exactly on an auto tick bound, that side is extended by one tick interval so extrema do not touch the plot edge. Explicit bounds and zero-including (bar) axes are unchanged
+- Example descriptions updated for single-axis Tooltip, legend-driven Y rescaling, square bar corners, symbol-following legends and Tooltip dismissal
+
+### Fixed
+
+- Axis pointer highlight points now use the line series' `symbolShape` (circle / square / triangle / diamond) and scale with `symbolSize` instead of always drawing circles
+- Y axis tick labels and ranges on both axes no longer stay fixed when a legend series is hidden or restored; series data labels and their positions update with the rescaled layout
+
+### Removed
+
+None
+
+### Security
+
+None
+
 ## 0.2.0
 
 ### Added

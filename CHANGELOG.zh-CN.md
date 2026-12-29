@@ -2,6 +2,37 @@
 
 [English](CHANGELOG.md) | 简体中文
 
+## 0.3.0
+
+### 新增
+
+- Tooltip 关闭行为：`TooltipDismissMode`（`tapOutside` / `alwaysShow`）与 `TooltipOption.dismissMode`，默认 `TooltipDismissMode.tapOutside`
+  - `tapOutside` 用 `TapRegion` 包住 Tooltip 卡片：点击卡片内部保持显示；在卡片外任意位置按下指针（绘图区留白、图例、滑块、其它组件、AppBar）都会隐藏 Tooltip 并清空十字线与高亮点。点击另一绘图区数据点会关闭旧 Tooltip 并为新命中打开新 Tooltip
+  - `alwaysShow` 保持 Tooltip 显示，直到下一次点击绘图区或 `TooltipOption.show` 变为 false；平移与滑块操作不会清空激活选中
+- `computeChartLayout(..., hiddenSeries: ...)`：新增可选隐藏系列索引集合（默认空），Y 轴刻度与标签按可见系列计算
+
+### 变更
+
+- **双轴每次点击只选中一条 X 轴**：点击折线点或柱体只激活该系列所在的 X 轴；点击绘图区空白处选择类目中心离点击位置最近的 X 轴（距离相同取轴索引较小者）。只生成一条 axisPointer 竖线、一组高亮点与一个 Tooltip 分组，其余 `activeIndices` 槽位保持 `null`。迁移：此前点击会同时选中全部 X 轴并输出两个 Tooltip 分组；现在点击另一条轴上的系列即可切换
+- **图例切换重算 Y 轴**：隐藏系列不参与两条 Y 轴的范围 / 刻度 / 标签；恢复系列后重新计算，Canvas 与 Widget 数据标签按新布局重排。若某轴全部系列被隐藏，该轴回退为 `0..1`
+- **`BarSeriesOption.barRadius` 默认值从 `4` 改为 `0`**：柱体默认直角。迁移：需要圆角时请显式设置 `barRadius`（如 `barRadius: 4`）
+- **`LegendOption.iconShape` 改为可空且默认 `null`**：图例默认跟随折线系列的 `symbolShape`（柱状或未设置 symbol 的系列用 `circle`）；显式设置 `LegendOption.iconShape` 或 `SeriesOption.legendIconShape` 仍可覆盖。迁移：需要强制圆形图例时传 `iconShape: LegendIconShape.circle`（或系列级覆盖）
+- **纯折线数值轴自动留白**：未指定 `min` / `max` 且数据极值恰好落在自动刻度边界时，该侧向外扩一个刻度间隔，避免极值紧贴绘图区边缘。显式范围与包含 0 的柱状轴不受影响
+- 示例说明同步更新：单轴 Tooltip、图例联动 Y 轴重算、柱体默认直角、图例跟随 symbol 与 Tooltip 外部点击隐藏
+
+### 修复
+
+- axisPointer 高亮点改为跟随折线系列的 `symbolShape`（圆 / 方 / 三角 / 菱形）并随 `symbolSize` 缩放，不再始终画圆点
+- 通过图例隐藏或恢复系列后，两侧 Y 轴的刻度标签与范围不再固定不变；系列数据标签及其位置随重算后的布局同步更新
+
+### 移除
+
+无
+
+### 安全
+
+无
+
 ## 0.2.0
 
 ### 新增

@@ -12,17 +12,19 @@ A lightweight, dependency-free chart package for Flutter with an ECharts-like de
   <img src="doc/images/overview_dark.png" width="360" alt="fl_device_charts dark example" />
 </p>
 
-**What's in 0.2.0:**
+**What's in 0.3.0 (unreleased) on top of 0.2.0:**
 
 - Line, bar and combination charts
-- **Dual Y axes (left / right) and dual X axes (bottom / top)**: every Y axis has its own ticks, range and `splitLine`; every X axis can have its own categories and band width; series bind to axes through `xAxisIndex` / `yAxisIndex`
+- **Dual Y axes (left / right) and dual X axes (bottom / top)**: every Y axis has its own ticks, range and `splitLine`; every X axis can have its own categories and band width; series bind to axes through `xAxisIndex` / `yAxisIndex`; a tap selects a single X axis, so only one axisPointer and one Tooltip group appear; legend toggles rescale each Y axis from its visible series
 - **Data labels** for lines and bars, off by default; default text is the raw value string, with series-level `formatter` (plain text) and `builder` (custom Widget such as text + icon); positions, styles and `hideOverlap` are configurable
-- **Line point shapes via `symbolShape`**: circle / square / triangle / diamond; defaults to circle and is independent of legend shapes
+- **Line point shapes via `symbolShape`**: circle / square / triangle / diamond; defaults to circle; the legend and axisPointer highlight follow the series symbol by default, while `legendIconShape` / `LegendOption.iconShape` explicitly override the legend
 - **Series layering via `zIndex`**: higher values draw later and sit on top; only painting order changes — legend / Tooltip order and bar slots stay untouched
+- **Bar corners default to square** (`BarSeriesOption.barRadius = 0`); set `barRadius` to round positive tops / negative bottoms
+- **Tooltip dismiss behavior**: `TooltipOption.dismissMode` — `TooltipDismissMode.tapOutside` (default) hides the Tooltip and its crosshair/highlight when tapping anywhere outside the card; `TooltipDismissMode.alwaysShow` keeps it shown
 - Entry animation, data-change transition and legend visibility animation
 - `dataZoom`: pan a horizontal window by dragging the plot or the bottom slider; data outside the window is not drawn; slider styling is configurable or fully custom; all X axes share the same window ratio
-- Legend: built-in circle / square / triangle / diamond plus a custom icon builder, overridable per series
-- Tooltip and crosshair: built-in card plus a custom content builder; with two X axes the data is grouped by axis, and each group contains only the series bound to that axis
+- Legend: built-in circle / square / triangle / diamond plus a custom icon builder; line series follow their `symbolShape` by default, overridable globally or per series
+- Tooltip and crosshair: built-in card plus a custom content builder; one X axis is active per tap, and its group contains only the series bound to that axis; tap-outside dismiss by default
 - Automatic "nice ticks", number formatting (`万` / `亿` / thousands separators), automatic X label thinning, theme awareness, RTL and system text scaling
 - Runs on Android / iOS / Web / Windows / macOS / Linux (pure Dart painting, no native channels)
 
@@ -121,16 +123,20 @@ Three rules of thumb:
 
 | Gesture / action | Behavior |
 |---|---|
-| Tap the plot, long-press drag | Each X axis snaps to its nearest visible category and draws its own crosshair; the Tooltip is grouped by X axis (only series bound to that axis) |
+| Tap a line point or bar, long-press drag | Activates only the tapped series' X axis: one axisPointer line, highlight symbols on that axis' line series, and one Tooltip group containing only series bound to that axis. Hit testing follows painting order (highest `zIndex` first); hidden series are skipped |
+| Tap a blank plot area (no series hit) | Selects the X axis whose nearest category center is closest to the tap (ties pick the lower axis index); still only one axisPointer, highlight and Tooltip group |
 | Horizontal drag on the plot | Without a pannable dataZoom: move the crosshair; with one (`dataZoom != null` and `end - start < 1`): pan the window of all X axes |
 | Horizontal drag on the bottom slider | Pan the window (drag right to see later data) |
 | Tap the slider track | Jump the window center to the tapped position |
-| Tap a legend item | Toggle that series (with animation); Tooltip skips hidden series; legend order always follows declaration order |
+| Tap a legend item | Toggle that series (with animation); hidden series are excluded from Tooltips, data labels and Y axis ranges; legend order always follows declaration order |
+| Tap inside the Tooltip card | Keeps the Tooltip and current selection (the card absorbs the tap) |
+| Tap outside the Tooltip card | With the default `TooltipDismissMode.tapOutside`, hides the Tooltip and clears the crosshair/highlight — this includes plot margins, legend items, slider, other cards and app bars. Tapping another plot point replaces the selection with a new Tooltip. With `TooltipDismissMode.alwaysShow`, outside taps keep the Tooltip |
 
 Notes:
 
 - `dataZoom.showSlider = false` only hides the slider; you can still **drag the plot** to pan.
-- With two X axes each axis snaps independently using its own band width; when the axes have different category counts their positions do not have to align. The Tooltip card shows one group per X axis that has data, with its category title and matching series rows.
+- With two X axes, both category axes remain independent in width/position, but a tap activates **only one** X axis: the axis of the series you tapped, or the axis with the nearest category center when no series is hit. The Tooltip card therefore normally contains a single group (the active axis's category and matching series rows). Tapping the other axis's series switches both the axisPointer and the Tooltip to that axis.
+- Hiding or restoring a series through the legend immediately recomputes both Y axes' ticks and tick labels from the remaining visible series (and repositions Canvas/Widget data labels). If every series on an axis is hidden, that axis falls back to its empty range (`0..1`).
 - When `tooltip.show = false` gestures stop responding; re-enabling does not restore the previous selection.
 
 ---
@@ -177,7 +183,8 @@ Axis rules:
 
 - `xAxes` and `yAxes` must each contain 1 or 2 axes; if both resolve to the same side (for example both explicitly `bottom`) an `ArgumentError` is thrown.
 - When `position` is omitted, index 0 is `bottom` for X / `left` for Y, and index 1 takes the opposite side of the resolved index-0 position.
-- Each Y axis computes ticks and range only from the series bound to it (`yAxisIndex`); if a bar series is bound to that axis it automatically includes the zero baseline. The two Y axes are not forced to align ticks.
+- Each Y axis computes ticks and range only from the series bound to it (`yAxisIndex`) that are not hidden by the legend; if a visible bar series is bound to that axis it automatically includes the zero baseline. Hidden series are excluded, so ticks and labels rescale on every legend toggle. The two Y axes are not forced to align ticks.
+- **Auto headroom**: when `min` / `max` are omitted on a line-only value axis (no visible bar series and at least one finite value), any side where the data extremum lands exactly on the auto tick bound is extended outward by one tick interval, so the highest/lowest line and its symbols do not sit on the plot edge. Explicit `min` / `max` and zero-including bar axes are not padded (the tallest bar may still touch the top tick).
 - Every value Y axis draws its own `splitLine` by default and can opt out with `SplitLineOption(show: false)`. Category X axes have no `splitLine` and draw no vertical grid lines.
 - Every X axis has its own `data` and band width; all X axes share the same `dataZoom` ratio, converted to each axis's category count. An X axis with empty `data` is valid and draws no points, bars, labels or highlights.
 
@@ -209,7 +216,7 @@ const LineSeriesOption(
   smooth: true,      // Catmull-Rom smooth curves
   showSymbol: true,  // draw data points
   symbolSize: 6,
-  symbolShape: LegendIconShape.diamond, // point shape; null always means circle and never reads legend shapes
+  symbolShape: LegendIconShape.diamond, // point shape; null means circle; legend follows this unless overridden
   area: false,       // area fill (14% opacity)
   zIndex: 0,
 );
@@ -220,7 +227,7 @@ const BarSeriesOption(
   xAxisIndex: 0,
   yAxisIndex: 0,
   barWidth: null,    // defaults to bound X axis band width and the bar series count on that axis
-  barRadius: 4,      // rounded top for positive bars, rounded bottom for negative bars
+  barRadius: 0,      // default 0 (square corners); set e.g. 4 for rounded positive tops / negative bottoms
   zIndex: 0,
 );
 ```
@@ -229,9 +236,10 @@ Data and drawing rules:
 
 - A series data index must be smaller than both `series.data.length` and the bound X axis category count; extra data is ignored and missing positions are treated as empty.
 - Lines break at `null` / non-finite values; a segment with a single valid point draws no line (`showSymbol: true` draws the point; with `showSymbol: false` a fallback dot of radius `lineWidth` is kept and is unaffected by `symbolShape`).
-- Line points are circles by default; changing `LegendOption.iconShape` or `legendIconShape` only affects the legend, changing `symbolShape` only affects points — they are independent.
+- Line points are circles by default (`symbolShape: null`); setting `symbolShape` changes both the points and — unless overridden — the legend icon and the axisPointer highlight shape. Legend icon precedence is `SeriesOption.legendIconBuilder` → `LegendOption.iconBuilder` (custom icon builders) and `SeriesOption.legendIconShape` → `LegendOption.iconShape` → line `symbolShape` → circle (for bars and other series without a symbol).
 - Bar slots are grouped **per X axis**: all bar series with the same `xAxisIndex` (whether bound to the left or right Y axis) sit side by side in declaration order; different X axes compute their own slots. Slots and widths never change when a series is hidden or when `zIndex` changes.
-- If any bar series is bound to a Y axis, that axis's range automatically includes the zero baseline.
+- If any visible bar series is bound to a Y axis, that axis's range automatically includes the zero baseline.
+- Bars have square corners by default (`barRadius` defaults to `0`); set `barRadius` on the series to round positive bar tops and negative bar bottoms.
 - Multiple series take colors from `kDefaultSeriesColors` (ECharts nine-color palette).
 - `zIndex` only affects series painting layers (a series' area, line, symbols and Canvas text labels are painted together as one layer). It does not affect legend or Tooltip order, bar slots or widths, and does not order axes, grid lines or the crosshair.
 
@@ -295,7 +303,7 @@ Label behavior:
 |---|---|---|---|
 | `show` | `bool` | `true` | Show the legend |
 | `spacing` | `double` | `16` | Horizontal spacing between items |
-| `iconShape` | `LegendIconShape` | `circle` | `circle` / `square` / `triangle` / `diamond`; legend only, never affects line data points |
+| `iconShape` | `LegendIconShape?` | `null` (follows series) | `circle` / `square` / `triangle` / `diamond`; `null` means line series follow their `symbolShape` and bars use `circle` |
 | `iconSize` | `double` | `10` | Icon side length |
 | `iconBuilder` | `ChartLegendIconBuilder?` | `null` | Custom legend icon, takes priority over `iconShape`; not reused for data points |
 
@@ -309,7 +317,7 @@ LegendOption(
 );
 ```
 
-Series can override with `legendIconShape: LegendIconShape.diamond` or `legendIconBuilder: ...`; hidden series use a muted color for icon and text. The default circular line data point and legend shapes are independent — use `LineSeriesOption.symbolShape` to change data point shapes.
+Shape precedence for an item: `SeriesOption.legendIconShape` → `LegendOption.iconShape` → `LineSeriesOption.symbolShape` (for lines) → `circle`. Custom icon builders take priority over shapes (`SeriesOption.legendIconBuilder` → `LegendOption.iconBuilder`). Hidden series use a muted color for icon and text. Passing an explicit `iconShape` or per-series `legendIconShape` still lets you force e.g. a circle legend for a square-symbol series.
 
 ### TooltipOption
 
@@ -317,10 +325,11 @@ Series can override with `legendIconShape: LegendIconShape.diamond` or `legendIc
 |---|---|---|---|
 | `show` | `bool` | `true` | When off, taps/drags no longer trigger crosshair or Tooltip; re-enabling does not restore the previous selection |
 | `builder` | `Widget Function(BuildContext, ChartTooltipData)?` | `null` | Custom Tooltip content; null uses the built-in card |
+| `dismissMode` | `TooltipDismissMode` | `tapOutside` | `tapOutside`: any tap outside the Tooltip card hides it and clears the crosshair/highlights. `alwaysShow`: the Tooltip persists until the next plot tap or `show: false` |
 
 `ChartTooltipData`:
 
-- `groups`: `List<ChartTooltipGroup>`, ordered by `xAxisIndex` ascending; only X axes with at least one visible data item are present.
+- `groups`: `List<ChartTooltipGroup>`, ordered by `xAxisIndex` ascending; only X axes with an active selection and at least one visible data item are present. A tap activates only one X axis, so this normally contains a single group.
 - `ChartTooltipGroup`: `xAxisIndex`, `index` (hit category index on that axis), `category` (that axis's category text), `items` (`List<ChartTooltipItem>` containing only series whose `xAxisIndex` equals this axis, not hidden by the legend, and with a finite non-null value at `index`, in declaration order).
 - `ChartTooltipItem`: `seriesIndex`, `series` (original `SeriesOption`), `name`, `value` (raw `num`), `color`, `formattedValue` (formatted with the bound Y axis's `formatter ?? formatAxisNumber`).
 
@@ -355,7 +364,12 @@ TooltipOption(
 )
 ```
 
-The builder owns background, radius and layout; positioning is handled by the chart (anchored to the category center of the first emitted group's X axis and the vertical center of the plot, kept inside the four canvas edges). On a single axis `data.groups.single` is the only group.
+The builder owns background, radius and layout; positioning is handled by the chart (anchored to the category center of the first emitted group's X axis and the vertical center of the plot, kept inside the four canvas edges). With one active X axis, `data.groups.single` is normally the only group.
+
+`dismissMode` details:
+
+- `TooltipDismissMode.tapOutside` (default) wraps the card in a tap region: tapping anywhere on the card keeps it (the card absorbs that tap); any pointer-down outside it — plot margins, legend, slider, other cards or app bar — clears the active selection, crosshair and highlight. Tapping another plot point dismisses the old Tooltip and opens a new one for that hit (if it is outside the old card).
+- `TooltipDismissMode.alwaysShow` has no outside-tap dismissal: the Tooltip stays until the next plot tap updates it or `show` becomes false. Panning/dragging the plot or slider also leaves the selection intact in this mode.
 
 ### DataZoomOption
 
@@ -414,7 +428,7 @@ Behavior:
 - **Only data in the visible window is drawn**: each series walks its bound X axis's window; lines / areas take visible points only (at most one extra neighbor per side for continuity, clipped away); empty-category axes use zero sentinels and never divide by zero.
 - All X axes share the same `[start, end]` ratio, converted to each axis's category count.
 - While panning, every Y axis keeps its ticks computed from its full bound data and does not jump with the window.
-- Panning and track taps are clamped to `0..1`; active category indices are not cleared by panning, but crosshairs and Tooltips outside the current window are hidden and reappear when panned back into view.
+- Panning and track taps are clamped to `0..1`. With `TooltipOption.dismissMode: TooltipDismissMode.alwaysShow`, panning and track taps keep active category indices; crosshairs and Tooltips whose index falls outside the current window are hidden and reappear when panned back into view. With the default `tapOutside`, a pointer-down on the plot or slider outside the Tooltip card dismisses the Tooltip and clears active indices.
 
 ### ChartView
 
@@ -582,7 +596,7 @@ ChartOption, CategoryAxisOption, ValueAxisOption, XAxisPosition, YAxisPosition,
 SplitLineOption, SeriesOption, LineSeriesOption, BarSeriesOption,
 LegendOption, LegendIconShape, ChartLegendIconBuilder,
 LabelOption, LabelPosition, ChartLabelData, ChartLabelFormatter, ChartLabelBuilder,
-TooltipOption, ChartTooltipBuilder, ChartTooltipData, ChartTooltipGroup, ChartTooltipItem,
+TooltipOption, TooltipDismissMode, ChartTooltipBuilder, ChartTooltipData, ChartTooltipGroup, ChartTooltipItem,
 DataZoomOption, ChartDataZoomSliderBuilder, ChartDataZoomSliderData
 
 // Widgets and painting
@@ -606,13 +620,13 @@ Every public class and field has Chinese dartdoc comments visible on hover in yo
 - Chart types: line / bar / combination only — no pie, radar, scatter, candlestick, etc.
 - No stacked bars, stacked areas, `markLine` or `markPoint`.
 - Axis count: at most 2 X axes (bottom / top) and 2 Y axes (left / right); no further axes, axis `offset` or X axis names; conflicting positions throw `ArgumentError`.
-- The two Y axes are not forced to align ticks: each value axis draws its own `splitLine` (can be turned off per axis), with no automatic grid alignment.
-- The two X axes are independent category axes: when their category counts differ, data points do not align; there is no shared-position dual-label axis mode.
+- The two Y axes are not forced to align ticks: each value axis draws its own `splitLine` (can be turned off per axis), with no automatic grid alignment. Auto headroom is added only for line-only axes; bars/zero-including axes are not padded.
+- The two X axes are independent category axes: when their category counts differ, data points do not align; there is no shared-position dual-label axis mode. A tap selects only one X axis at a time (the hit series' axis, otherwise the axis with the nearest category center), so only one axisPointer and Tooltip group are shown.
 - No series tap callbacks (`onTap` etc.) and no image export.
 - The entry animation grows values from 0; it is not a left-to-right line tracing animation.
 - dataZoom only **pans** the window; pinch zoom / dragging window handles to resize are not supported (the window is defined by `start` / `end`); Y ranges do not recompute with the window; all X axes share one window ratio.
 - X axis labels are thinned automatically but never truncated with an ellipsis (long labels are clamped inside the canvas).
-- Custom Tooltip anchor is (category center X of the first emitted group's X axis, vertical center of the plot), not the finger Y coordinate.
+- Custom Tooltip anchor is (category center X of the first emitted group's X axis, vertical center of the plot), not the finger Y coordinate. In the default `tapOutside` mode the Tooltip card absorbs taps on itself and a pointer-down outside it dismisses the Tooltip.
 - Data labels are off by default; default text is the raw value string; `hideOverlap` defaults to off and handles Canvas plain-text labels only; there is no pixel-measured Widget label overlap hiding.
 - **Widget label limits**: always rendered above all Canvas content (including higher-`zIndex` shapes and text) and never occluded by them; do not participate in `hideOverlap`; not interactive; rebuilt and repositioned on every animation tick; `builder` may be called many times and must be idempotent.
 - Line symbols support only the four built-in shapes `circle` / `square` / `triangle` / `diamond`; the legend `iconBuilder` is for custom legend icons only and is not reused for data points.
@@ -633,7 +647,7 @@ Every public class and field has Chinese dartdoc comments visible on hover in yo
 | Disable entry animation | `animationDuration: Duration.zero`; for legend animation only use `legendAnimationDuration: Duration.zero` |
 | Data labels do not show | `label.show` defaults to false; check `show: true`, finite non-null value, index within data and bound X axis categories and the current dataZoom window, series not hidden by legend, and `formatter` not returning an empty string; `builder` takes priority over `formatter` |
 | Widget labels block the Tooltip or gestures | The Widget label layer is wrapped in `IgnorePointer` and does not intercept gestures; the Tooltip layer always sits above Widget labels. If label content is large, make the Widget smaller |
-| Legend shape changed but line points did not | Expected: `legendIconShape` / `iconShape` only control the legend; points use `symbolShape`, which defaults to circle |
+| Legend shape differs from line points | Expected: `legendIconShape` / `iconShape` override only the legend icon; points use `symbolShape` (circle by default). Without an explicit override the legend follows `symbolShape` |
 | A zero-value bar has no bar body but shows a "0" label | Expected: the bar body is skipped; with labels enabled a zero value shows `"0"` at the zero baseline |
 | dataZoom will not drag | Check `dataZoom != null` and `end - start < 1`; `end == start` and other invalid ranges fall back to the full window |
 | Too many legend items crowd together | The legend uses `Wrap`; reduce `LegendOption.spacing` / `iconSize` or set `show: false` |
@@ -645,7 +659,7 @@ Every public class and field has Chinese dartdoc comments visible on hover in yo
 ```bash
 flutter pub get             # use flutter pub get --offline if your mirror is restricted
 flutter analyze             # expected: No issues found!
-flutter test                # currently 80 tests: algorithms, layout, dual axes, labels, symbols, zIndex, interaction
+flutter test                # currently 90 tests: algorithms, layout, dual axes, labels, symbols, zIndex, interaction
 
 cd example
 flutter pub get
@@ -656,10 +670,10 @@ flutter test                # example smoke test: 6 charts render, legend toggle
 `example/` is a runnable demo project (`flutter run -d chrome` / `flutter run -d windows`) containing:
 
 - Line + bar combination (animations, dataZoom, legend icons, default Tooltip, smooth curve)
-- Positive / negative bars (custom legend icon, custom Tooltip)
-- Dual Y axes + dual X axes (left/right value axes, independent category axes, grouped Tooltip)
-- Data labels (text `formatter` + Widget `builder` with icon, positions, `hideOverlap`)
-- Line point shapes (`symbolShape`, four built-in shapes, independent from legend)
+- Positive / negative bars (custom legend icon, custom Tooltip, default square corners)
+- Dual Y axes + dual X axes (left/right value axes, single selected axisPointer/Tooltip group, Y axes rescale on legend toggle)
+- Data labels (text `formatter` + Widget `builder` with icon, positions, `hideOverlap`, labels follow legend visibility)
+- Line point shapes (`symbolShape`, four built-in shapes; legend and axisPointer highlight follow the series symbol)
 - Series layering (`zIndex`, legend and Tooltip order unchanged)
 
 The README screenshots at the top are rendered from `example` (`doc/images/overview.png`, `overview_dark.png`).
