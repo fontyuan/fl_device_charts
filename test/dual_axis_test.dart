@@ -472,33 +472,46 @@ void main() {
       await _pump(tester, option);
       final ChartPainter painter = _painterOf(tester);
       final Offset origin = tester.getTopLeft(_canvasFinder);
-      await tester.tapAt(origin + painter.layout.plotRect.center);
+      Finder tooltip() => find.byKey(const ValueKey<String>('fl_device_charts_tooltip'));
+      Finder inTooltip(String text) => find.descendant(of: tooltip(), matching: find.text(text));
+
+      // 点击底部类目 0 的柱体：只激活底部 X 轴。
+      await tester.tapAt(origin + Offset(painter.layout.xOf(0, 0), painter.layout.yOf(1, 2.5)));
       await tester.pump();
 
-      final int bottomIndex = painter.layout.xAxes[0].indexAtX(painter.layout.plotRect.center.dx)!;
-      final int topIndex = painter.layout.xAxes[1].indexAtX(painter.layout.plotRect.center.dx)!;
-      expect(painter.layout.xAxes[0].isVisible(bottomIndex), isTrue);
-      expect(painter.layout.xAxes[1].isVisible(topIndex), isTrue);
-
-      final ChartPainter after = _painterOf(tester);
-      expect(after.activeIndices.length, 2);
-      expect(after.activeIndices[0], bottomIndex);
-      expect(after.activeIndices[1], topIndex);
-
-      expect(find.byKey(const ValueKey<String>('fl_device_charts_tooltip')), findsOneWidget);
-      Finder inTooltip(String text) => find.descendant(
-            of: find.byKey(const ValueKey<String>('fl_device_charts_tooltip')),
-            matching: find.text(text),
-          );
-      expect(find.text(option.xAxes[0].data[bottomIndex]), findsOneWidget);
-      expect(find.text(option.xAxes[1].data[topIndex]), findsOneWidget);
+      final ChartPainter bottomActive = _painterOf(tester);
+      expect(bottomActive.activeIndices.length, 2);
+      expect(bottomActive.activeIndices, <int?>[0, null]);
+      expect(tooltip(), findsOneWidget);
+      expect(inTooltip(option.xAxes[0].data[0]), findsOneWidget);
       expect(inTooltip('底线'), findsOneWidget);
       expect(inTooltip('底柱'), findsOneWidget);
+      expect(inTooltip('顶线'), findsNothing);
+      expect(inTooltip('顶柱'), findsNothing);
+      expect(inTooltip(option.xAxes[1].data[0]), findsNothing);
+
+      // 点击绘图区外（内边距）隐藏后，再点击顶部类目 1 的柱体：只激活顶部 X 轴。
+      await tester.tapAt(origin + const Offset(5, 5));
+      await tester.pump();
+      expect(tooltip(), findsNothing);
+      expect(_painterOf(tester).activeIndices, <int?>[null, null]);
+
+      await tester.tapAt(
+        origin +
+            Offset(
+              painter.layout.plotRect.left + painter.layout.plotRect.width * 0.35,
+              painter.layout.yOf(1, 1.5),
+            ),
+      );
+      await tester.pump();
+      final ChartPainter topActive = _painterOf(tester);
+      expect(topActive.activeIndices, <int?>[null, 1]);
+      expect(tooltip(), findsOneWidget);
+      expect(inTooltip(option.xAxes[1].data[1]), findsOneWidget);
       expect(inTooltip('顶线'), findsOneWidget);
       expect(inTooltip('顶柱'), findsOneWidget);
-      // 每个系列名称只出现一次（不跨轴重复）。
-      expect(inTooltip('底线'), findsOneWidget);
-      expect(inTooltip('顶线'), findsOneWidget);
+      expect(inTooltip('底线'), findsNothing);
+      expect(inTooltip('底柱'), findsNothing);
     });
 
     testWidgets('custom tooltip builder receives grouped data', (WidgetTester tester) async {
@@ -521,16 +534,15 @@ void main() {
       );
       await _pump(tester, option);
       final Offset origin = tester.getTopLeft(_canvasFinder);
-      final Rect plot = _painterOf(tester).layout.plotRect;
-      await tester.tapAt(origin + plot.center);
+      final ChartPainter painter = _painterOf(tester);
+      await tester.tapAt(origin + Offset(painter.layout.xOf(0, 0), painter.layout.yOf(0, 1)));
       await tester.pumpAndSettle();
 
-      expect(find.text('groups:2'), findsOneWidget);
+      expect(find.text('groups:1'), findsOneWidget);
       expect(captured, isNotNull);
-      expect(captured!.length, 2);
+      expect(captured!.length, 1);
       expect(captured!.every((ChartTooltipGroup group) => group.items.length == 1), isTrue);
       expect(captured![0].items.single.name, '下');
-      expect(captured![1].items.single.name, '上');
     });
 
     testWidgets('tooltip.show false clears active indices and re-enabling does not restore them',
@@ -581,7 +593,7 @@ void main() {
       final List<int?> twoAxes = _painterOf(tester).activeIndices;
       expect(twoAxes.length, 2);
       expect(twoAxes[0], isNotNull);
-      expect(twoAxes[1], isNotNull);
+      expect(twoAxes[1], isNull);
       final int keptIndex = twoAxes[0]!;
 
       await _pump(tester, optionFor(1));
@@ -601,6 +613,7 @@ void main() {
       const ChartOption option = ChartOption(
         xAxes: <CategoryAxisOption>[CategoryAxisOption(data: months)],
         dataZoom: DataZoomOption(start: 0, end: 7 / 12),
+        tooltip: TooltipOption(dismissMode: TooltipDismissMode.alwaysShow),
         series: <SeriesOption>[
           LineSeriesOption(name: 'A', data: <num>[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]),
         ],

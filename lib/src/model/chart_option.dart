@@ -353,15 +353,31 @@ class LegendOption {
   final ChartLegendIconBuilder? iconBuilder;
 }
 
+/// Tooltip 命中后的保持 / 关闭方式。
+enum TooltipDismissMode {
+  /// 一直展示：命中后保持显示，直到再次点击绘图区更新命中或 [TooltipOption.show] 关闭。
+  alwaysShow,
+
+  /// 点击 Tooltip 卡片之外的任意位置时隐藏（同时清除十字线与高亮点）。
+  tapOutside,
+}
+
 /// 交互提示配置。
 class TooltipOption {
-  const TooltipOption({this.show = true, this.builder});
+  const TooltipOption({
+    this.show = true,
+    this.builder,
+    this.dismissMode = TooltipDismissMode.tapOutside,
+  });
 
   /// 是否启用命中高亮、十字线与 Tooltip；关闭后手势不再响应。
   final bool show;
 
   /// 自定义 Tooltip 内容；为 null 时使用内置卡片样式。
   final ChartTooltipBuilder? builder;
+
+  /// Tooltip 命中后的关闭行为；默认 [TooltipDismissMode.tapOutside]（点击卡片外隐藏）。
+  final TooltipDismissMode dismissMode;
 }
 
 /// Tooltip 命中数据：由组件在点击/拖动命中后生成，供 [ChartTooltipBuilder] 自行绘制。

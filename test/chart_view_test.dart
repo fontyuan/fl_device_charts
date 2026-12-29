@@ -2,11 +2,14 @@ import 'package:fl_device_charts/fl_device_charts.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-ChartOption _buildOption({bool tooltip = true}) {
+ChartOption _buildOption({
+  bool tooltip = true,
+  TooltipDismissMode dismissMode = TooltipDismissMode.tapOutside,
+}) {
   return ChartOption(
     xAxes: const <CategoryAxisOption>[CategoryAxisOption(data: <String>['1月', '2月', '3月', '4月'])],
     yAxes: const <ValueAxisOption>[ValueAxisOption(name: '销售额（万元）')],
-    tooltip: TooltipOption(show: tooltip),
+    tooltip: TooltipOption(show: tooltip, dismissMode: dismissMode),
     series: const <SeriesOption>[
       LineSeriesOption(name: '本年', data: <num>[120, 132, 101, 134], smooth: true, area: true),
       BarSeriesOption(name: '目标', data: <num>[100, 110, 120, 130]),
@@ -366,6 +369,47 @@ void main() {
 
     expect(find.byKey(const ValueKey<String>('fl_device_charts_tooltip')), findsNothing);
     expect(_painterOf(tester).activeIndices, isEmpty);
+  });
+
+  testWidgets('tooltip hides on taps outside the card and stays when the card is tapped',
+      (WidgetTester tester) async {
+    await _pumpChart(tester, _buildOption());
+    final ChartPainter painter = _painterOf(tester);
+    final Offset origin = tester.getTopLeft(_chartCanvasFinder);
+    final Finder tooltip = find.byKey(const ValueKey<String>('fl_device_charts_tooltip'));
+    await tester.tapAt(origin + Offset(painter.layout.xOf(0, 1), painter.layout.plotRect.center.dy));
+    await tester.pump();
+    expect(tooltip, findsOneWidget);
+    expect(_painterOf(tester).activeIndices, <int?>[1]);
+
+    await tester.tapAt(tester.getRect(tooltip).center);
+    await tester.pump();
+    expect(tooltip, findsOneWidget);
+    expect(_painterOf(tester).activeIndices, <int?>[1]);
+
+    // 点击绘图区左上角内边距（不触发新的命中）。
+    await tester.tapAt(origin + const Offset(5, 5));
+    await tester.pump();
+    expect(tooltip, findsNothing);
+    expect(_painterOf(tester).activeIndices, <int?>[null]);
+  });
+
+  testWidgets('alwaysShow tooltip survives taps outside the chart', (WidgetTester tester) async {
+    await _pumpChart(
+      tester,
+      _buildOption(dismissMode: TooltipDismissMode.alwaysShow),
+    );
+    final ChartPainter painter = _painterOf(tester);
+    final Offset origin = tester.getTopLeft(_chartCanvasFinder);
+    final Finder tooltip = find.byKey(const ValueKey<String>('fl_device_charts_tooltip'));
+    await tester.tapAt(origin + Offset(painter.layout.xOf(0, 1), painter.layout.plotRect.center.dy));
+    await tester.pump();
+    expect(tooltip, findsOneWidget);
+
+    await tester.tapAt(origin + const Offset(5, 5));
+    await tester.pump();
+    expect(tooltip, findsOneWidget);
+    expect(_painterOf(tester).activeIndices, <int?>[1]);
   });
 
   testWidgets('non-finite dataZoom values fall back to the full window in ChartView', (WidgetTester tester) async {

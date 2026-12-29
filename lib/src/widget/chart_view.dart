@@ -6,6 +6,7 @@ import 'package:fl_device_charts/src/model/chart_validation.dart';
 import 'package:fl_device_charts/src/render/chart_layout.dart';
 import 'package:fl_device_charts/src/render/chart_painter.dart';
 import 'package:fl_device_charts/src/render/label_assembly.dart';
+import 'package:fl_device_charts/src/render/label_geometry.dart';
 import 'package:fl_device_charts/src/render/legend_icon.dart';
 import 'package:fl_device_charts/src/render/series_order.dart';
 import 'package:fl_device_charts/src/render/zoom_window.dart';
@@ -283,9 +284,11 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
     if (localPosition.dx < plot.left || localPosition.dx > plot.right) {
       return;
     }
-    final List<int?> next = <int?>[
-      for (final XAxisLayout axis in layout.xAxes) axis.indexAtX(localPosition.dx),
-    ];
+    final int? axisIndex = _pickAxisForPointer(localPosition, layout);
+    final List<int?> next = List<int?>.filled(layout.xAxes.length, null);
+    if (axisIndex != null) {
+      next[axisIndex] = layout.xAxes[axisIndex].indexAtX(localPosition.dx);
+    }
     bool changed = next.length != _activeIndices.length;
     if (!changed) {
       for (int i = 0; i < next.length; i++) {
@@ -300,6 +303,102 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
     }
     setState(() {
       _activeIndices = next;
+    });
+  }
+
+  /// 为指针位置选择唯一一条 X 轴：优先命中绘制顺序最上层的可见系列，
+  /// 未命中任何系列时退回到类目中心距离最近的轴。
+  int? _pickAxisForPointer(Offset localPosition, ChartLayout layout) {
+    final ChartOption option = widget.option;
+    final BarSlotLayout barLayout = computeBarSlotLayout(option);
+    final List<int> order = seriesDrawOrder(option);
+    for (int oi = order.length - 1; oi >= 0; oi--) {
+      final int seriesIndex = order[oi];
+      if (_hiddenSeries.contains(seriesIndex)) {
+        continue;
+      }
+      final double factor = LabelGeometry.visibilityFactor(
+        visibility: _visibility,
+        seriesIndex: seriesIndex,
+      );
+      if (factor <= labelVisibilityEpsilon) {
+        continue;
+      }
+      final SeriesOption series = option.series[seriesIndex];
+      final XAxisLayout xAxis = layout.xAxes[series.xAxisIndex];
+      final YAxisLayout yAxis = layout.yAxes[series.yAxisIndex];
+      final int? dataIndex = xAxis.indexAtX(localPosition.dx);
+      if (dataIndex == null || !xAxis.isVisible(dataIndex) || dataIndex >= series.data.length) {
+        continue;
+      }
+      if (series is BarSeriesOption) {
+        final double? animated = LabelGeometry.animatedValue(
+          fromData: _fromData,
+          series: series,
+          seriesIndex: seriesIndex,
+          dataIndex: dataIndex,
+          progress: _dataProgress.value,
+        );
+        if (animated == null || animated == 0) {
+          continue;
+        }
+        final Rect rect = LabelGeometry.barRect(
+          series: series,
+          dataIndex: dataIndex,
+          animatedValue: animated,
+          visibilityFactor: factor,
+          xAxis: xAxis,
+          yAxis: yAxis,
+          slot: barLayout.slots[seriesIndex],
+          slotCount: barLayout.counts[series.xAxisIndex] ?? 1,
+          plotRect: layout.plotRect,
+        );
+        if (rect.width > 0 && rect.height > 0 && rect.inflate(2).contains(localPosition)) {
+          return series.xAxisIndex;
+        }
+      } else if (series is LineSeriesOption) {
+        final double? animated = LabelGeometry.animatedValue(
+          fromData: _fromData,
+          series: series,
+          seriesIndex: seriesIndex,
+          dataIndex: dataIndex,
+          progress: _dataProgress.value,
+        );
+        if (animated == null) {
+          continue;
+        }
+        final Offset point = Offset(xAxis.xOf(dataIndex), yAxis.yOf(animated));
+        final double hitRadius = math.max(series.symbolSize + 6, 14);
+        if (point.dy >= layout.plotRect.top - hitRadius &&
+            point.dy <= layout.plotRect.bottom + hitRadius &&
+            (localPosition - point).distance <= hitRadius) {
+          return series.xAxisIndex;
+        }
+      }
+    }
+    int? bestAxis;
+    double bestDistance = double.infinity;
+    for (int axisIndex = 0; axisIndex < layout.xAxes.length; axisIndex++) {
+      final XAxisLayout axis = layout.xAxes[axisIndex];
+      final int? index = axis.indexAtX(localPosition.dx);
+      if (index == null) {
+        continue;
+      }
+      final double distance = (axis.xOf(index) - localPosition.dx).abs();
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        bestAxis = axisIndex;
+      }
+    }
+    return bestAxis;
+  }
+
+  void _hideTooltip() {
+    if (!_activeIndices.any((int? index) => index != null)) {
+      return;
+    }
+    setState(() {
+      _activeIndices = List<int?>.filled(_activeIndices.length, null);
     });
   }
 
@@ -454,14 +553,12 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
                       ),
                     if (tooltipData != null)
                       Positioned.fill(
-                        child: IgnorePointer(
-                          child: _buildTooltipOverlay(
-                            context: context,
-                            option: option,
-                            layout: layout,
-                            data: tooltipData,
-                            labelStyle: labelStyle,
-                          ),
+                        child: _buildTooltipOverlay(
+                          context: context,
+                          option: option,
+                          layout: layout,
+                          data: tooltipData,
+                          labelStyle: labelStyle,
                         ),
                       ),
                   ],
@@ -660,6 +757,17 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
           ],
           labelStyle: labelStyle,
         );
+    final Widget card = KeyedSubtree(
+      key: const ValueKey<String>('fl_device_charts_tooltip'),
+      child: child,
+    );
+    final Widget content = option.tooltip.dismissMode == TooltipDismissMode.tapOutside
+        ? TapRegion(
+            behavior: HitTestBehavior.opaque,
+            onTapOutside: (PointerDownEvent event) => _hideTooltip(),
+            child: IgnorePointer(child: card),
+          )
+        : IgnorePointer(child: card);
     return CustomSingleChildLayout(
       delegate: _TooltipLayoutDelegate(
         anchor: Offset(
@@ -667,10 +775,7 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
           layout.plotRect.center.dy,
         ),
       ),
-      child: KeyedSubtree(
-        key: const ValueKey<String>('fl_device_charts_tooltip'),
-        child: child,
-      ),
+      child: content,
     );
   }
 }
