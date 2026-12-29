@@ -358,7 +358,7 @@ class _DemoPageState extends State<DemoPage> {
           const SizedBox(height: 16),
           const _ChartCard(
             title: '双 Y 轴 + 双 X 轴',
-            subtitle: '左轴看销售额、右轴看利润率；点击系列只显示其所在 X 轴的一条 axisPointer 与单个分组 Tooltip；切换图例时左右 Y 轴刻度随可见系列重算',
+            subtitle: '左轴看销售额、右轴看利润率；点击系列只显示其所在 X 轴的一条 axisPointer 与单个分组 Tooltip；双 Y 轴图例切换时两条轴的刻度保持固定，仅显隐系列',
             child: ChartView(option: _dualAxisOption, height: 340),
           ),
           const SizedBox(height: 16),
