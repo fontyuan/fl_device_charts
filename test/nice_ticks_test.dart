@@ -84,8 +84,8 @@ void main() {
       );
       expect(ticks.min, -40);
       expect(ticks.max, 0);
-      expect(ticks.interval, 5);
-      expect(ticks.values, <double>[-40, -35, -30, -25, -20, -15, -10, -5, 0]);
+      expect(ticks.interval, 10);
+      expect(ticks.values, <double>[-40, -30, -20, -10, 0]);
     });
 
     test('leaves headroom when auto line bounds land exactly on data extremes', () {
@@ -97,6 +97,28 @@ void main() {
       expect(ticks.max, 200);
       expect(ticks.interval, 20);
       expect(ticks.values, <double>[80, 100, 120, 140, 160, 180, 200]);
+    });
+
+    test('keeps a stable tick interval when a hidden series leaves a narrower range', () {
+      final ValueAxisTicks ticks = buildValueAxisTicks(
+        data: <double>[120, 150, 110, 170, 140, 180],
+        splitNumber: 5,
+      );
+      expect(ticks.min, 100);
+      expect(ticks.max, 200);
+      expect(ticks.interval, 20);
+      expect(ticks.values, <double>[100, 120, 140, 160, 180, 200]);
+    });
+
+    test('chooses a nice interval close to the requested tick count', () {
+      final ValueAxisTicks percent = buildValueAxisTicks(
+        data: <double>[12.5, 14.0, 13.2, 15.1, 14.8, 16.0, 15.5, 14.2],
+        splitNumber: 5,
+      );
+      expect(percent.interval, 1);
+      expect(percent.min, 12);
+      expect(percent.max, 17);
+      expect(percent.values, <double>[12, 13, 14, 15, 16, 17]);
     });
 
     test('explicit bounds and includeZero axes do not gain extra headroom', () {

@@ -24,31 +24,22 @@ class ValueAxisTicks {
 
 double _clean(double value) => (value * 1e9).roundToDouble() / 1e9;
 
-/// 把原始步长规整为 `{1, 2, 2.5, 5, 10} × 10^n` 中最接近的“漂亮步长”。
-double _niceInterval(double rawInterval) {
+/// 返回原始步长所在数量级的全部候选“漂亮步长” `{1, 2, 2.5, 5, 10} × 10^n`。
+List<double> _niceIntervals(double rawInterval) {
   if (rawInterval <= 0 || !rawInterval.isFinite) {
-    return 1;
+    return const <double>[1];
   }
   final int exponent = (math.log(rawInterval) / math.ln10).floor();
   final double power = math.pow(10, exponent).toDouble();
-  final double fraction = rawInterval / power;
-  final double niceFraction;
-  if (fraction < 1.5) {
-    niceFraction = 1;
-  } else if (fraction < 2.25) {
-    niceFraction = 2;
-  } else if (fraction < 3.5) {
-    niceFraction = 2.5;
-  } else if (fraction < 7.2) {
-    niceFraction = 5;
-  } else {
-    niceFraction = 10;
-  }
-  return niceFraction * power;
+  return <double>[
+    for (final double fraction in const <double>[1, 2, 2.5, 5, 10]) fraction * power,
+  ];
 }
 
 /// 根据数据与约束计算数值轴的“漂亮刻度”。
 ///
+/// 从 `{1, 2, 2.5, 5, 10} × 10^n` 候选中挑选使刻度数量最接近 `splitNumber + 1` 的步长
+/// （数量相同时取较小步长），避免隐藏/恢复系列后刻度数量突然翻倍；
 /// - 未指定 [min]/[max] 时向两侧取整到刻度间隔的整数倍；
 /// - 未指定 [min]/[max]、[includeZero] 为 false 且数据恰好落在自动刻度边界时，
 ///   该侧再向外扩一个刻度间隔，避免折线及其数据点贴住绘图区边缘（ECharts 的默认留白效果）；
@@ -104,21 +95,34 @@ ValueAxisTicks buildValueAxisTicks({
     }
   }
 
-  final double interval = _niceInterval((domainMax - domainMin) / splits);
-  double axisMin = min != null ? domainMin : (domainMin / interval).floorToDouble() * interval;
-  double axisMax;
-  if (max != null) {
-    axisMax = domainMax;
-  } else {
-    axisMax = axisMin + ((domainMax - axisMin) / interval).ceilToDouble() * interval;
-  }
-  if (!includeZero) {
-    final double tolerance = interval.abs() * 1e-9;
-    if (min == null && dataMin <= axisMin + tolerance) {
-      axisMin -= interval;
+  final double rawInterval = (domainMax - domainMin) / splits;
+  double interval = 1;
+  double axisMin = domainMin;
+  double axisMax = domainMax;
+  int bestScore = 1 << 30;
+  for (final double candidate in _niceIntervals(rawInterval)) {
+    double candidateMin = min != null ? domainMin : (domainMin / candidate).floorToDouble() * candidate;
+    double candidateMax = max != null
+        ? domainMax
+        : candidateMin + ((domainMax - candidateMin) / candidate - 1e-9).ceilToDouble() * candidate;
+    if (!includeZero) {
+      final double tolerance = candidate.abs() * 1e-9;
+      if (min == null && dataMin <= candidateMin + tolerance) {
+        candidateMin -= candidate;
+      }
+      if (max == null && dataMax >= candidateMax - tolerance) {
+        candidateMax += candidate;
+      }
     }
-    if (max == null && dataMax >= axisMax - tolerance) {
-      axisMax += interval;
+    final int lastIndex = ((candidateMax - candidateMin) / candidate + 1e-6).floor();
+    final int score = (lastIndex + 1 - (splits + 1)).abs();
+    // 候选项由小到大遍历：若刻度数只比当前最优多 1 个，保留更小的步长，
+    // 避免为凑整刻度数而把 20 变成 25 这类更大的步长。
+    if (bestScore == 1 << 30 || score < bestScore - 1) {
+      bestScore = score;
+      interval = candidate;
+      axisMin = candidateMin;
+      axisMax = candidateMax;
     }
   }
 
