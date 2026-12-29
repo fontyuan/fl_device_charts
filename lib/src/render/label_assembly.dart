@@ -75,12 +75,11 @@ List<LabelItemPlan> buildVisibleLabelItems({
       final bool isBar = series is BarSeriesOption;
       final Rect anchor;
       if (series is BarSeriesOption) {
-        anchor = LabelGeometry.barRect(
-          series: series,
-          dataIndex: dataIndex,
-          animatedValue: animated,
-          visibilityFactor: factor,
-          xAxis: xAxis,
+          anchor = LabelGeometry.barRect(
+            series: series,
+            dataIndex: dataIndex,
+            animatedValue: animated,
+            xAxis: xAxis,
           yAxis: yAxis,
           slot: barLayout.slots[seriesIndex],
           slotCount: barLayout.counts[series.xAxisIndex] ?? 1,

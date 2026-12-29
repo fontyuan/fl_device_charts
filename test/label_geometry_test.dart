@@ -226,7 +226,7 @@ void main() {
       expect(rect, Rect.fromCenter(center: Offset(expectedX, expectedY), width: 8, height: 8));
     });
 
-    test('barRect implements the bar width, slot, baseline and visibility formula', () {
+    test('barRect implements the bar width, slot and baseline formula', () {
       const BarSeriesOption series = BarSeriesOption(name: 'B', data: <num>[50]);
       final XAxisLayout xAxis = _xAxis();
       final YAxisLayout yAxis = _yAxis();
@@ -234,7 +234,6 @@ void main() {
         series: series,
         dataIndex: 0,
         animatedValue: 50,
-        visibilityFactor: 1,
         xAxis: xAxis,
         yAxis: yAxis,
         slot: 0,
@@ -251,22 +250,7 @@ void main() {
       rect = LabelGeometry.barRect(
         series: series,
         dataIndex: 0,
-        animatedValue: 50,
-        visibilityFactor: 0.5,
-        xAxis: xAxis,
-        yAxis: yAxis,
-        slot: 0,
-        slotCount: 2,
-        plotRect: _plot,
-      );
-      expect(rect.top, closeTo(75, 1e-9));
-      expect(rect.bottom, closeTo(100, 1e-9));
-
-      rect = LabelGeometry.barRect(
-        series: series,
-        dataIndex: 0,
         animatedValue: 0,
-        visibilityFactor: 1,
         xAxis: xAxis,
         yAxis: yAxis,
         slot: 0,
@@ -281,7 +265,6 @@ void main() {
         series: series,
         dataIndex: 0,
         animatedValue: 50,
-        visibilityFactor: 1,
         xAxis: xAxis,
         yAxis: yAxis,
         slot: 1,
@@ -296,7 +279,6 @@ void main() {
           series: const BarSeriesOption(name: 'C', data: <num>[1], barWidth: 100),
           dataIndex: 0,
           animatedValue: 50,
-          visibilityFactor: 1,
           xAxis: xAxis,
           yAxis: yAxis,
           slot: 0,
@@ -310,7 +292,6 @@ void main() {
           series: series,
           dataIndex: 0,
           animatedValue: 50,
-          visibilityFactor: 1,
           xAxis: _xAxis(bandStep: 0),
           yAxis: yAxis,
           slot: 0,
@@ -324,7 +305,6 @@ void main() {
           series: series,
           dataIndex: 0,
           animatedValue: 50,
-          visibilityFactor: 1,
           xAxis: xAxis,
           yAxis: yAxis,
           slot: 0,
