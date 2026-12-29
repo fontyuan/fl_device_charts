@@ -446,7 +446,7 @@ Animation notes:
 - **Entry**: all values grow from 0 to their target (bars from the baseline, lines rising from the bottom).
 - **Data change**: point-by-point interpolation from old to new values (`easeOutCubic`); positions without old data start from 0.
 - **Legend toggle**: bars stretch from the zero baseline and fade; lines / areas / symbols fade (both use `legendAnimationDuration` with easeOutCubic). Dual-Y-axis charts keep their Y ticks fixed, so there is no axis transition. For a **single Y axis**, when visibility changes its range:
-  - **Small range change (≤ 30%)**: data positions and the axis range interpolate over **2× `legendAnimationDuration`** with **easeInOutCubic** (gentle start/end), while old and new tick labels/gridlines crossfade through the interpolated mapping;
+  - **Small range change (≤ 30%)**: data positions and the axis range interpolate over **2× `legendAnimationDuration`** with **easeInOutCubic** (gentle start/end), while old and new tick labels/gridlines crossfade through the interpolated mapping; transitional tick labels are clamped to the plot's vertical range so an entering minimum tick (for example 100→50) fades in at the plot bottom instead of sliding under the X-axis labels;
   - **Large range change (> 30%, e.g. 600→120)**: tick labels and gridlines switch immediately to their **final fixed positions** (no slide, no crossfade ghosting); only series, bars and data labels smoothly glide to the new scale over 2× `legendAnimationDuration`.
   - `legendAnimationDuration: Duration.zero` applies the new range immediately.
 - **Repaint model**: pure Canvas graphics and Canvas text labels are animated by `AnimationController` driving `CustomPainter` repaint (`repaint` Listenable) without rebuilding the Widget tree. When Widget data labels are configured (`label.show == true && label.builder != null`), the internal `WidgetLabelLayer` listens to the same `repaint` Listenable and rebuilds / repositions labels on every animation tick (values stay final). The layer's mount condition is this structural check only and ignores visibility factors, so labels reappear after a legend hide/show cycle.
@@ -662,7 +662,7 @@ Every public class and field has Chinese dartdoc comments visible on hover in yo
 ```bash
 flutter pub get             # use flutter pub get --offline if your mirror is restricted
 flutter analyze             # expected: No issues found!
-flutter test                # currently 94 tests: algorithms, layout, dual axes, labels, symbols, zIndex, interaction
+flutter test                # currently 96 tests: algorithms, layout, dual axes, labels, symbols, zIndex, interaction
 
 cd example
 flutter pub get

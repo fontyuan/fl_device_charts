@@ -15,7 +15,7 @@
 
 - **双轴每次点击只选中一条 X 轴**：点击折线点或柱体只激活该系列所在的 X 轴；点击绘图区空白处选择类目中心离点击位置最近的 X 轴（距离相同取轴索引较小者）。只生成一条 axisPointer 竖线、一组高亮点与一个 Tooltip 分组，其余 `activeIndices` 槽位保持 `null`。迁移：此前点击会同时选中全部 X 轴并输出两个 Tooltip 分组；现在点击另一条轴上的系列即可切换
 - **双 Y 轴刻度固定；单 Y 轴图例切换自适应重算**：有两条 Y 轴时，两条轴始终按各自全部绑定系列计算范围，隐藏/显示系列不改变刻度与网格线（与 ECharts 双轴行为一致），系列本身仍正常淡入淡出/伸缩。只有一条 Y 轴时，隐藏系列不参与计算，Canvas/Widget 数据标签按新布局重排；若全部绑定系列被隐藏，回退到全部绑定系列的完整范围（无绑定系列的空轴仍为 `0..1`）。单轴重算采用自适应方案：
-  - **小范围变化（≤ 30%）**：Y 轴值域与系列/标签位置由独立刻度控制器在 **2 倍 `legendAnimationDuration`** 内按 **easeInOutCubic** 插值，新旧刻度标签/网格线交叉淡入淡出（`ChartPainter.axisFromLayout` / `axisTransition`）；
+  - **小范围变化（≤ 30%）**：Y 轴值域与系列/标签位置由独立刻度控制器在 **2 倍 `legendAnimationDuration`** 内按 **easeInOutCubic** 插值，新旧刻度标签/网格线交叉淡入淡出（`ChartPainter.axisFromLayout` / `axisTransition`）；过渡中的刻度标签被钳制在绘图区竖直范围内，使新进入的最小刻度标签（如 100→50）在绘图区底边原位淡入，而不会滑入 X 轴标签区域而看似没有动画；
   - **大范围变化（> 30%，如 600→120）**：刻度标签与网格线立即切换到最终固定位置（`ChartPainter.immediateYAxisIndices` / `axisTargetLayout`），不滑动、不产生新旧刻度叠影；系列与数据标签仍在 2 倍 `legendAnimationDuration` 内平滑移动到新比例；
   - 图例显隐仍按 `legendAnimationDuration` 与 easeOutCubic 淡入淡出；`Duration.zero` 时立即应用变化
 - **`BarSeriesOption.barRadius` 默认值从 `4` 改为 `0`**：柱体默认直角。迁移：需要圆角时请显式设置 `barRadius`（如 `barRadius: 4`）

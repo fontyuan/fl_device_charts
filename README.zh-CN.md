@@ -446,7 +446,7 @@ DataZoomOption(
 - **入场**：所有系列数值从 0 生长到目标值（柱体从基线长出、折线从底部升起）。
 - **数据切换**：按旧值 → 新值逐点插值（`easeOutCubic`）；旧数据缺失的位置从 0 开始。
 - **图例显隐**：柱状系列从 0 基线伸缩 + 整体淡入淡出；折线/面积/数据点淡入淡出（均使用 `legendAnimationDuration` 与 easeOutCubic）。双 Y 轴图表不改变 Y 轴刻度，因此没有刻度过渡。**单 Y 轴**图表在图例切换导致范围变化时采用自适应方案：
-  - **小范围变化（≤ 30%）**：数据位置与轴范围在 **2 倍 `legendAnimationDuration`** 内按对称缓和的 **easeInOutCubic** 平滑插值，同时新旧刻度标签/网格线随插值映射交叉淡入淡出；
+  - **小范围变化（≤ 30%）**：数据位置与轴范围在 **2 倍 `legendAnimationDuration`** 内按对称缓和的 **easeInOutCubic** 平滑插值，同时新旧刻度标签/网格线随插值映射交叉淡入淡出；过渡中的刻度标签会被钳制在绘图区竖直范围内，使新进入的最小刻度（如 100→50）在绘图区底边原位淡入，而不是滑到 X 轴标签区域里；
   - **大范围变化（> 30%，如 600→120）**：刻度标签与网格线**立即切换到最终固定位置**（不滑动、不交叉淡化叠影）；仅系列、柱体与数据标签在 2 倍 `legendAnimationDuration` 内平滑移动到新比例；
   - `legendAnimationDuration: Duration.zero` 时立即应用新范围。
 - **重绘方式**：纯 Canvas 图形与 Canvas 文本标签的动画由 `AnimationController` 驱动 `CustomPainter` 重绘（`repaint` Listenable），不重建 Widget 树；当配置了 Widget 数据标签（`label.show == true && label.builder != null`）时，内部 `WidgetLabelLayer` 叠层会监听同一 `repaint` 并在每个动画 tick 重建 / 重排标签位置（数据值仍保持最终值）。Widget 标签层是否挂载只取决于这一结构条件，与显隐因子无关，因此图例隐藏后再显示时标签能重新出现。
@@ -662,7 +662,7 @@ kDefaultSeriesColors, chartYLabelGap, chartXLabelGap, chartAxisNameGap
 ```bash
 flutter pub get             # 若本机镜像源受限，改用 flutter pub get --offline
 flutter analyze             # 期望：No issues found!
-flutter test                # 当前 94 项测试：算法、布局、双轴、数据标签、symbol、zIndex、交互
+flutter test                # 当前 96 项测试：算法、布局、双轴、数据标签、symbol、zIndex、交互
 
 cd example
 flutter pub get
