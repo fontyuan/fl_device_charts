@@ -232,7 +232,9 @@ class ChartLayout {
 /// 再归一化 [zoomStart]/[zoomEnd]：任一为非有限数时回退为 0 与 1；否则各自 clamp 到
 /// `[0, 1]`，若 clamp 后 `zoomEnd <= zoomStart` 同样回退为 0 与 1。
 ///
-/// 各 Y 轴刻度范围基于绑定到该轴且未被 [hiddenSeries] 隐藏的系列数据（不随 dataZoom 窗口变化）；
+/// 各 Y 轴刻度范围基于绑定到该轴的系列数据（不随 dataZoom 窗口变化）：
+/// - 只有一条 Y 轴时，按 [hiddenSeries] 排除被图例隐藏的系列；若全部隐藏则回退到全部绑定系列；
+/// - 有两条 Y 轴时，两条轴始终按各自全部绑定系列计算，不随图例显隐变化（对齐 ECharts 双轴行为）。
 /// 各 X 轴共享同一窗口比例，按各自类目数换算可见索引窗口。
 ChartLayout computeChartLayout({
   required Size size,
@@ -265,8 +267,9 @@ ChartLayout computeChartLayout({
     final ValueAxisOption axis = option.yAxes[j];
     final List<double> values = <double>[];
     bool hasBarSeries = false;
+    final bool followVisibleSeries = option.yAxes.length == 1;
     for (int i = 0; i < option.series.length; i++) {
-      if (hiddenSeries.contains(i)) {
+      if (followVisibleSeries && hiddenSeries.contains(i)) {
         continue;
       }
       final SeriesOption series = option.series[i];

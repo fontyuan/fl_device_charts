@@ -379,7 +379,7 @@ void main() {
       expect(painter.layout.xAxes[1].totalCount, 0);
     });
 
-    testWidgets('legend toggles rescale both Y axes from their visible series', (WidgetTester tester) async {
+    testWidgets('dual Y axes keep their ticks fixed when legend toggles series', (WidgetTester tester) async {
       const ChartOption option = ChartOption(
         xAxes: <CategoryAxisOption>[
           CategoryAxisOption(data: <String>['一', '二']),
@@ -404,43 +404,17 @@ void main() {
         expect(actual.interval, expected.interval);
         expect(actual.values, expected.values);
       }
-      // 隐藏左侧第一条：左轴只按 [100, 120] 重算；右轴不变。
-      await tester.tap(find.byKey(const ValueKey<String>('fl_device_charts_legend_0')));
-      await tester.pumpAndSettle();
-      final ValueAxisTicks leftOnlySecond = _painterOf(tester).layout.yAxes[0].ticks;
-      expect(leftOnlySecond.min, greaterThan(initialLeft.min));
-      expect(leftOnlySecond.max, lessThan(initialLeft.max));
-      expectTicks(_painterOf(tester).layout.yAxes[1].ticks, initialRight);
-
-      // 隐藏左侧最后一条：该轴全部系列隐藏，回退到全部绑定系列的完整范围而不是 0..1。
-      await tester.tap(find.byKey(const ValueKey<String>('fl_device_charts_legend_1')));
-      await tester.pumpAndSettle();
+      // 双 Y 轴时两条轴都按全部绑定系列计算并保持固定，逐个隐藏/恢复图例都不改变刻度。
+      for (final int index in <int>[0, 1, 2, 3]) {
+        await tester.tap(find.byKey(ValueKey<String>('fl_device_charts_legend_$index')));
+        await tester.pumpAndSettle();
+        expectTicks(_painterOf(tester).layout.yAxes[0].ticks, initialLeft);
+        expectTicks(_painterOf(tester).layout.yAxes[1].ticks, initialRight);
+        expect(_painterOf(tester).axisFromLayout, isNull);
+        expect(_painterOf(tester).immediateYAxisIndices, isEmpty);
+      }
+      // 全部系列隐藏后依然保持初始完整范围，而不是 0..1。
       expectTicks(_painterOf(tester).layout.yAxes[0].ticks, initialLeft);
-
-      // 恢复第一条但第二条仍隐藏：左轴按第一条 [10, 30] 重算。
-      await tester.tap(find.byKey(const ValueKey<String>('fl_device_charts_legend_0')));
-      await tester.pumpAndSettle();
-      final ValueAxisTicks leftOnlyFirst = _painterOf(tester).layout.yAxes[0].ticks;
-      expect(leftOnlyFirst.min, greaterThan(initialLeft.min));
-      expect(leftOnlyFirst.max, lessThan(initialLeft.max));
-      await tester.tap(find.byKey(const ValueKey<String>('fl_device_charts_legend_1')));
-      await tester.pumpAndSettle();
-      expectTicks(_painterOf(tester).layout.yAxes[0].ticks, initialLeft);
-
-      // 右轴同样：隐藏一条重算，全部隐藏回退完整范围，恢复后逐级还原。
-      await tester.tap(find.byKey(const ValueKey<String>('fl_device_charts_legend_2')));
-      await tester.pumpAndSettle();
-      final ValueAxisTicks rightOnlySecond = _painterOf(tester).layout.yAxes[1].ticks;
-      expect(rightOnlySecond.min, greaterThan(initialRight.min));
-      expect(rightOnlySecond.max, lessThan(initialRight.max));
-      await tester.tap(find.byKey(const ValueKey<String>('fl_device_charts_legend_3')));
-      await tester.pumpAndSettle();
-      expectTicks(_painterOf(tester).layout.yAxes[1].ticks, initialRight);
-      await tester.tap(find.byKey(const ValueKey<String>('fl_device_charts_legend_2')));
-      await tester.pumpAndSettle();
-      expect(_painterOf(tester).layout.yAxes[1].ticks.max, lessThan(initialRight.max));
-      await tester.tap(find.byKey(const ValueKey<String>('fl_device_charts_legend_3')));
-      await tester.pumpAndSettle();
       expectTicks(_painterOf(tester).layout.yAxes[1].ticks, initialRight);
     });
 
@@ -507,8 +481,8 @@ void main() {
           CategoryAxisOption(data: <String>['一', '二']),
         ],
         series: <SeriesOption>[
-          LineSeriesOption(name: '低', data: <num>[10, 20]),
-          LineSeriesOption(name: '高', data: <num>[100, 120]),
+          LineSeriesOption(name: '低', data: <num>[100, 120]),
+          LineSeriesOption(name: '高', data: <num>[105, 125]),
         ],
       );
       await _pump(
@@ -517,7 +491,7 @@ void main() {
         legendAnimationDuration: const Duration(milliseconds: 200),
       );
       final ValueAxisTicks oldTicks = _painterOf(tester).layout.yAxes.single.ticks;
-      final double oldY = _painterOf(tester).layout.yOf(0, 10);
+      final double oldY = _painterOf(tester).layout.yOf(0, 105);
 
       await tester.tap(find.byKey(const ValueKey<String>('fl_device_charts_legend_1')));
       await tester.pump();
@@ -533,8 +507,10 @@ void main() {
       expect(mid.axisFromLayout, isNotNull);
       expect(mid.axisTransition, greaterThan(0));
       expect(mid.axisTransition, lessThan(1));
+      expect(mid.immediateYAxisIndices, isEmpty);
+      expect(mid.axisTargetLayout, isNull);
       expect(midTicks.max, lessThan(oldTicks.max));
-      expect(mid.layout.yOf(0, 10), isNot(closeTo(oldY, 1e-6)));
+      expect(mid.layout.yOf(0, 105), isNot(closeTo(oldY, 1e-6)));
 
       // 图例显隐（200ms）结束时，Y 轴刻度过渡（2 倍时长 = 400ms）才进行到一半，
       // 且改用 easeInOutCubic：开始与结束都更缓，不再前段冲得很快。
@@ -551,6 +527,51 @@ void main() {
       expect(done.axisFromLayout, isNull);
       expect(done.axisTransition, 1);
       expect(done.layout.yAxes.single.ticks.max, lessThan(halfTicks.max));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('large Y range changes switch ticks immediately while series still animate',
+        (WidgetTester tester) async {
+      const ChartOption option = ChartOption(
+        xAxes: <CategoryAxisOption>[
+          CategoryAxisOption(data: <String>['一', '二']),
+        ],
+        series: <SeriesOption>[
+          LineSeriesOption(name: '低', data: <num>[10, 20]),
+          LineSeriesOption(name: '高', data: <num>[500, 600]),
+        ],
+      );
+      await _pump(
+        tester,
+        option,
+        legendAnimationDuration: const Duration(milliseconds: 200),
+      );
+      final ValueAxisTicks oldTicks = _painterOf(tester).layout.yAxes.single.ticks;
+
+      await tester.tap(find.byKey(const ValueKey<String>('fl_device_charts_legend_1')));
+      await tester.pump();
+      final ChartPainter start = _painterOf(tester);
+      expect(start.immediateYAxisIndices, contains(0));
+      expect(start.axisTargetLayout, isNotNull);
+      final ValueAxisTicks targetTicks = start.axisTargetLayout!.yAxes.single.ticks;
+      expect(targetTicks.max, lessThan(oldTicks.max));
+      expect(start.axisFromLayout, isNotNull);
+      expect(start.axisTransition, 0);
+
+      await tester.pump(const Duration(milliseconds: 150));
+      final ChartPainter mid = _painterOf(tester);
+      expect(mid.immediateYAxisIndices, contains(0));
+      expect(mid.axisTargetLayout!.yAxes.single.ticks.max, targetTicks.max);
+      // 系列的数据映射仍在旧/新范围之间平滑插值。
+      expect(mid.layout.yAxes.single.ticks.max, lessThan(oldTicks.max));
+      expect(mid.layout.yAxes.single.ticks.max, greaterThan(targetTicks.max));
+
+      await tester.pumpAndSettle();
+      final ChartPainter done = _painterOf(tester);
+      expect(done.immediateYAxisIndices, isEmpty);
+      expect(done.axisTargetLayout, isNull);
+      expect(done.axisFromLayout, isNull);
+      expect(done.layout.yAxes.single.ticks.max, targetTicks.max);
       expect(tester.takeException(), isNull);
     });
 

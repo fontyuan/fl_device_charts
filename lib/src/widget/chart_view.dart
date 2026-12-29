@@ -48,8 +48,9 @@ class ChartView extends StatefulWidget {
   final Duration animationDuration;
 
   /// 图例切换系列显隐的动画时长；设为 [Duration.zero] 可关闭。
-  /// 当图例显隐导致 Y 轴范围变化时，刻度与数据位置的过渡使用该时长的 2 倍与 easeInOutCubic，
-  /// 避免大跨度刻度（如 600→120）在显隐动画期间滑动过快。
+  /// 双 Y 轴时图例显隐不改变刻度范围；单 Y 轴且范围变化时，数据位置过渡使用该时长的 2 倍：
+  /// 范围变化 ≤ 30% 时值域/刻度平滑插值并交叉淡化；变化 > 30% 时刻度与网格直接切到最终位置，
+  /// 仅系列与数据标签平滑移动，避免大跨度刻度（如 600→120）滑动或重影。
   final Duration legendAnimationDuration;
 
   /// 无数据时的占位构建器，默认显示“暂无数据”。
@@ -551,6 +552,9 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
                         !_sameYAxisRanges(rawFromLayout, targetLayout)
                     ? rawFromLayout
                     : null;
+                final Set<int> immediateAxisIndices = fromLayout == null
+                    ? const <int>{}
+                    : _instantYAxisIndices(fromLayout, targetLayout);
 
                 Widget buildStack(double progress) {
                   final double t = progress.clamp(0.0, 1.0).toDouble();
@@ -599,6 +603,10 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
                                 visibility: _visibility,
                                 axisFromLayout: transitioning ? fromLayout : null,
                                 axisTransition: transitioning ? t : 1,
+                                immediateYAxisIndices: transitioning ? immediateAxisIndices : const <int>{},
+                                axisTargetLayout: transitioning && immediateAxisIndices.isNotEmpty
+                                    ? targetLayout
+                                    : null,
                                 repaint: _repaint,
                               ),
                               child: const SizedBox.expand(),
@@ -669,6 +677,29 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
       }
     }
     return true;
+  }
+
+  /// 新旧 Y 轴范围变化超过该比例时，刻度/网格线直接切到目标位置（不滑动、不交叉淡化），
+  /// 仅让系列与标签平滑移动到新比例；小变化仍使用完整平滑过渡。
+  static const double _instantTickRangeChangeThreshold = 0.3;
+
+  Set<int> _instantYAxisIndices(ChartLayout from, ChartLayout to) {
+    final Set<int> result = <int>{};
+    for (int i = 0; i < from.yAxes.length && i < to.yAxes.length; i++) {
+      final ValueAxisTicks oldTicks = from.yAxes[i].ticks;
+      final ValueAxisTicks newTicks = to.yAxes[i].ticks;
+      final double oldSpan = (oldTicks.max - oldTicks.min).abs();
+      final double newSpan = (newTicks.max - newTicks.min).abs();
+      final double denominator = math.max(math.max(oldSpan, newSpan), 1e-9);
+      final double delta = math.max(
+        (newTicks.min - oldTicks.min).abs(),
+        (newTicks.max - oldTicks.max).abs(),
+      );
+      if (delta / denominator > _instantTickRangeChangeThreshold) {
+        result.add(to.yAxes[i].axisIndex);
+      }
+    }
+    return result;
   }
 
   /// 按图例显隐进度 [t] 线性插值各 Y 轴的值域；X 轴与绘图区直接采用 [to] 的结果。

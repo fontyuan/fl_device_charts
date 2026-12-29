@@ -37,6 +37,8 @@ class ChartPainter extends CustomPainter {
     this.visibility,
     this.axisFromLayout,
     this.axisTransition = 1,
+    this.immediateYAxisIndices = const <int>{},
+    this.axisTargetLayout,
     super.repaint,
   });
 
@@ -85,6 +87,13 @@ class ChartPainter extends CustomPainter {
 
   /// Y 轴刻度过渡进度（0..1，已缓动）：0 为起始布局、1 为目标布局。
   final double axisTransition;
+
+  /// 大跨度刻度变化（超过自适应阈值）的 Y 轴索引集合：这些轴的网格线与刻度标签
+  /// 直接固定在 [axisTargetLayout] 的最终位置，不随插值移动或淡入淡出；数据系列仍平滑缩放。
+  final Set<int> immediateYAxisIndices;
+
+  /// 刻度过渡的目标布局；仅当 [immediateYAxisIndices] 非空时用于固定绘制这些轴的刻度与网格线。
+  final ChartLayout? axisTargetLayout;
 
   double get _progress => animation?.value ?? 1.0;
 
@@ -158,11 +167,33 @@ class ChartPainter extends CustomPainter {
       return;
     }
     final double t = axisTransition.clamp(0.0, 1.0).toDouble();
+    final ChartLayout? target = axisTargetLayout;
     for (final YAxisLayout axis in layout.yAxes) {
       if (!axis.showSplitLine) {
         continue;
       }
       final int axisIndex = axis.axisIndex;
+      if (immediateYAxisIndices.contains(axisIndex) &&
+          target != null &&
+          axisIndex >= 0 &&
+          axisIndex < target.yAxes.length) {
+        final YAxisLayout targetAxis = target.yAxes[axisIndex];
+        if (!targetAxis.showSplitLine) {
+          continue;
+        }
+        final Paint paint = Paint()
+          ..color = gridColor
+          ..strokeWidth = 1
+          ..style = PaintingStyle.stroke;
+        for (final YAxisLabelLayout label in targetAxis.labels) {
+          canvas.drawLine(
+            Offset(target.plotRect.left, label.y),
+            Offset(target.plotRect.right, label.y),
+            paint,
+          );
+        }
+        continue;
+      }
       if (axisIndex >= 0 && axisIndex < axisFrom.yAxes.length) {
         _paintGridSet(
           canvas,
@@ -497,35 +528,50 @@ class ChartPainter extends CustomPainter {
 
   void _paintYAxisLabels(Canvas canvas, ChartLayout? axisFrom) {
     if (axisFrom == null) {
-      _paintYAxisLabelSet(canvas, layout, layout, 1);
+      for (int i = 0; i < layout.yAxes.length; i++) {
+        _paintYAxisLabelsFor(canvas, layout, i, layout.yAxes[i].labels, 1);
+      }
       return;
     }
     final double t = axisTransition.clamp(0.0, 1.0).toDouble();
-    if (t < 1) {
-      _paintYAxisLabelSet(canvas, layout, axisFrom, 1 - t);
-    }
-    if (t > 0) {
-      _paintYAxisLabelSet(canvas, layout, layout, t);
+    final ChartLayout? target = axisTargetLayout;
+    for (int i = 0; i < layout.yAxes.length; i++) {
+      if (immediateYAxisIndices.contains(i) &&
+          target != null &&
+          i < target.yAxes.length) {
+        _paintYAxisLabelsFor(canvas, target, i, target.yAxes[i].labels, 1);
+        continue;
+      }
+      if (t < 1 && i < axisFrom.yAxes.length) {
+        _paintYAxisLabelsFor(canvas, layout, i, axisFrom.yAxes[i].labels, 1 - t);
+      }
+      if (t > 0) {
+        _paintYAxisLabelsFor(canvas, layout, i, layout.yAxes[i].labels, t);
+      }
     }
   }
 
-  void _paintYAxisLabelSet(Canvas canvas, ChartLayout current, ChartLayout source, double opacity) {
+  void _paintYAxisLabelsFor(
+    Canvas canvas,
+    ChartLayout current,
+    int axisIndex,
+    List<YAxisLabelLayout> labels,
+    double opacity,
+  ) {
     if (opacity <= 0.001) {
       return;
     }
-    for (int i = 0; i < current.yAxes.length && i < source.yAxes.length; i++) {
-      final YAxisLayout axis = current.yAxes[i];
-      final bool onLeft = axis.position == YAxisPosition.left;
-      for (final YAxisLabelLayout label in source.yAxes[i].labels) {
-        final TextPainter painter = _layoutText(label.text, opacity: opacity);
-        final double dx = onLeft
-            ? current.plotRect.left - chartYLabelGap - painter.width
-            : current.plotRect.right + chartYLabelGap;
-        final double maxDy = math.max(0.0, current.size.height - painter.height);
-        final double dy = (axis.yOf(label.value) - painter.height / 2).clamp(0.0, maxDy).toDouble();
-        painter.paint(canvas, Offset(math.max(0.0, dx), dy));
-        painter.dispose();
-      }
+    final YAxisLayout axis = current.yAxes[axisIndex];
+    final bool onLeft = axis.position == YAxisPosition.left;
+    for (final YAxisLabelLayout label in labels) {
+      final TextPainter painter = _layoutText(label.text, opacity: opacity);
+      final double dx = onLeft
+          ? current.plotRect.left - chartYLabelGap - painter.width
+          : current.plotRect.right + chartYLabelGap;
+      final double maxDy = math.max(0.0, current.size.height - painter.height);
+      final double dy = (axis.yOf(label.value) - painter.height / 2).clamp(0.0, maxDy).toDouble();
+      painter.paint(canvas, Offset(math.max(0.0, dx), dy));
+      painter.dispose();
     }
   }
 
@@ -663,7 +709,9 @@ class ChartPainter extends CustomPainter {
         !identical(oldDelegate.fromData, fromData) ||
         !identical(oldDelegate.visibility, visibility) ||
         oldDelegate.axisFromLayout != axisFromLayout ||
-        oldDelegate.axisTransition != axisTransition;
+        oldDelegate.axisTransition != axisTransition ||
+        !setEquals(oldDelegate.immediateYAxisIndices, immediateYAxisIndices) ||
+        oldDelegate.axisTargetLayout != axisTargetLayout;
   }
 }
 
