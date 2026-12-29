@@ -488,6 +488,31 @@ void main() {
       expect(find.text('R300'), findsOneWidget);
     });
 
+    testWidgets('hiding a bar series keeps the zero baseline of its Y axis', (WidgetTester tester) async {
+      const ChartOption option = ChartOption(
+        xAxes: <CategoryAxisOption>[
+          CategoryAxisOption(data: <String>['一', '二']),
+        ],
+        series: <SeriesOption>[
+          LineSeriesOption(name: '线', data: <num>[110, 260]),
+          BarSeriesOption(name: '柱', data: <num>[180, 240]),
+        ],
+      );
+      await _pump(tester, option);
+      final ValueAxisTicks before = _painterOf(tester).layout.yAxes.single.ticks;
+      expect(before.min, 0);
+      expect(before.max, 300);
+
+      await tester.tap(find.byKey(const ValueKey<String>('fl_device_charts_legend_1')));
+      await tester.pumpAndSettle();
+      final ValueAxisTicks after = _painterOf(tester).layout.yAxes.single.ticks;
+      // 隐藏柱状系列后仍保留柱状语义的 0 基线，而不是把最小值抬到 100。
+      expect(after.min, 0);
+      expect(after.max, before.max);
+      expect(after.interval, before.interval);
+      expect(after.values, before.values);
+    });
+
     testWidgets('legend toggle interpolates the Y axis range during the visibility animation',
         (WidgetTester tester) async {
       const ChartOption option = ChartOption(

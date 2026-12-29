@@ -267,6 +267,14 @@ ChartLayout computeChartLayout({
     final ValueAxisOption axis = option.yAxes[j];
     final List<double> values = <double>[];
     bool hasBarSeries = false;
+    // 柱状系列的 0 基线是该轴配置的属性：即使柱状系列被图例隐藏，也保留包含 0 的基线，
+    // 避免隐藏柱状图后纯折线把最小值抬到 100 这类基线跳变。
+    for (final SeriesOption series in option.series) {
+      if (series.yAxisIndex == j && series is BarSeriesOption) {
+        hasBarSeries = true;
+        break;
+      }
+    }
     final bool followVisibleSeries = option.yAxes.length == 1;
     for (int i = 0; i < option.series.length; i++) {
       if (followVisibleSeries && hiddenSeries.contains(i)) {
@@ -275,9 +283,6 @@ ChartLayout computeChartLayout({
       final SeriesOption series = option.series[i];
       if (series.yAxisIndex != j) {
         continue;
-      }
-      if (series is BarSeriesOption) {
-        hasBarSeries = true;
       }
       for (final num? value in series.data) {
         if (value != null && value.isFinite) {
