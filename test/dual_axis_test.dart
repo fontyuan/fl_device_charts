@@ -52,11 +52,19 @@ ChartOption _dualAxisOption({SplitLineOption rightSplitLine = const SplitLineOpt
   );
 }
 
-Widget _wrap(ChartOption option, {double width = 360, double height = 280}) {
+Widget _wrap(
+  ChartOption option, {
+  double width = 360,
+  double height = 280,
+  Duration legendAnimationDuration = const Duration(milliseconds: 250),
+}) {
   return MaterialApp(
     home: Scaffold(
       body: Center(
-        child: SizedBox(width: width, child: ChartView(option: option, height: height)),
+        child: SizedBox(
+          width: width,
+          child: ChartView(option: option, height: height, legendAnimationDuration: legendAnimationDuration),
+        ),
       ),
     ),
   );
@@ -70,8 +78,12 @@ ChartPainter _painterOf(WidgetTester tester) {
   return tester.widget<CustomPaint>(_canvasFinder).painter! as ChartPainter;
 }
 
-Future<void> _pump(WidgetTester tester, ChartOption option) async {
-  await tester.pumpWidget(_wrap(option));
+Future<void> _pump(
+  WidgetTester tester,
+  ChartOption option, {
+  Duration legendAnimationDuration = const Duration(milliseconds: 250),
+}) async {
+  await tester.pumpWidget(_wrap(option, legendAnimationDuration: legendAnimationDuration));
   await tester.pumpAndSettle();
 }
 
@@ -486,6 +498,50 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('R100'), findsOneWidget);
       expect(find.text('R300'), findsOneWidget);
+    });
+
+    testWidgets('legend toggle interpolates the Y axis range during the visibility animation',
+        (WidgetTester tester) async {
+      const ChartOption option = ChartOption(
+        xAxes: <CategoryAxisOption>[
+          CategoryAxisOption(data: <String>['一', '二']),
+        ],
+        series: <SeriesOption>[
+          LineSeriesOption(name: '低', data: <num>[10, 20]),
+          LineSeriesOption(name: '高', data: <num>[100, 120]),
+        ],
+      );
+      await _pump(
+        tester,
+        option,
+        legendAnimationDuration: const Duration(milliseconds: 200),
+      );
+      final ValueAxisTicks oldTicks = _painterOf(tester).layout.yAxes.single.ticks;
+      final double oldY = _painterOf(tester).layout.yOf(0, 10);
+
+      await tester.tap(find.byKey(const ValueKey<String>('fl_device_charts_legend_1')));
+      await tester.pump();
+      // 动画起点仍使用旧刻度，避免点击瞬间剩余的线直接跳到新比例。
+      expect(_painterOf(tester).layout.yAxes.single.ticks.min, oldTicks.min);
+      expect(_painterOf(tester).layout.yAxes.single.ticks.max, oldTicks.max);
+      expect(_painterOf(tester).axisFromLayout, isNotNull);
+      expect(_painterOf(tester).axisTransition, 0);
+
+      await tester.pump(const Duration(milliseconds: 50));
+      final ChartPainter mid = _painterOf(tester);
+      final ValueAxisTicks midTicks = mid.layout.yAxes.single.ticks;
+      expect(mid.axisFromLayout, isNotNull);
+      expect(mid.axisTransition, greaterThan(0));
+      expect(mid.axisTransition, lessThan(1));
+      expect(midTicks.max, lessThan(oldTicks.max));
+      expect(mid.layout.yOf(0, 10), isNot(closeTo(oldY, 1e-6)));
+
+      await tester.pumpAndSettle();
+      final ChartPainter done = _painterOf(tester);
+      expect(done.axisFromLayout, isNull);
+      expect(done.axisTransition, 1);
+      expect(done.layout.yAxes.single.ticks.max, lessThan(midTicks.max));
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('tap selects one X axis and tooltip lists only that axis group', (WidgetTester tester) async {

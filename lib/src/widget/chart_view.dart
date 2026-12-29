@@ -78,6 +78,9 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
   double _zoomStart = 0;
   double _zoomEnd = 1;
 
+  /// 图例显隐动画期间用于 Y 轴刻度插值的起始隐藏集合；为 null 表示没有刻度过渡。
+  Set<int>? _axisTransitionFromHidden;
+
   @override
   void initState() {
     super.initState();
@@ -87,6 +90,7 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
     _dataProgress = _dataController.drive(CurveTween(curve: Curves.easeOutCubic));
     _repaint = Listenable.merge(<Listenable>[_dataController, _visibilityController]);
     _visibilityController.addListener(_applyVisibility);
+    _visibilityController.addStatusListener(_handleVisibilityStatus);
 
     final int count = widget.option.series.length;
     _visibility = List<double>.filled(count, 1);
@@ -161,6 +165,7 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
   @override
   void dispose() {
     _visibilityController.removeListener(_applyVisibility);
+    _visibilityController.removeStatusListener(_handleVisibilityStatus);
     _visibilityController.dispose();
     _dataController.dispose();
     super.dispose();
@@ -181,6 +186,19 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
       final double to = i < _visibilityTo.length ? _visibilityTo[i] : _visibility[i];
       _visibility[i] = from + (to - from) * t;
     }
+  }
+
+  void _handleVisibilityStatus(AnimationStatus status) {
+    // forward(from: 0) 会先把 value 设为 0 并短暂报告 dismissed，不能把它当作动画结束。
+    if (status != AnimationStatus.completed) {
+      return;
+    }
+    if (_axisTransitionFromHidden == null) {
+      return;
+    }
+    setState(() {
+      _axisTransitionFromHidden = null;
+    });
   }
 
   void _syncZoomFromOption(ChartOption option) {
@@ -249,14 +267,19 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
   }
 
   void _toggleSeries(int index) {
+    final Set<int> next = Set<int>.from(_hiddenSeries);
+    if (!next.remove(index)) {
+      next.add(index);
+    }
     setState(() {
-      final Set<int> next = Set<int>.from(_hiddenSeries);
-      if (!next.remove(index)) {
-        next.add(index);
+      if (widget.legendAnimationDuration > Duration.zero) {
+        _axisTransitionFromHidden = _hiddenSeries;
+      } else {
+        _axisTransitionFromHidden = null;
       }
       _hiddenSeries = next;
-      _startVisibilityAnimation();
     });
+    _startVisibilityAnimation();
   }
 
   void _startVisibilityAnimation() {
@@ -481,7 +504,7 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
                   constraints.maxWidth.isFinite ? constraints.maxWidth : 0,
                   constraints.maxHeight.isFinite ? constraints.maxHeight : 0,
                 );
-                final ChartLayout layout = computeChartLayout(
+                final ChartLayout targetLayout = computeChartLayout(
                   size: size,
                   option: option,
                   labelStyle: labelStyle,
@@ -491,77 +514,114 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
                   zoomEnd: _zoomEnd,
                   hiddenSeries: _hiddenSeries,
                 );
-                final List<int?> activeIndices =
-                    option.tooltip.show ? _activeIndices : const <int?>[];
-                final ChartTooltipData? tooltipData = option.tooltip.show && layout.isDrawable
-                    ? _buildTooltipData(option, layout)
+                final Set<int>? fromHidden = _axisTransitionFromHidden;
+                final ChartLayout? rawFromLayout = fromHidden == null
+                    ? null
+                    : computeChartLayout(
+                        size: size,
+                        option: option,
+                        labelStyle: labelStyle,
+                        textScaler: textScaler,
+                        textDirection: textDirection,
+                        zoomStart: _zoomStart,
+                        zoomEnd: _zoomEnd,
+                        hiddenSeries: fromHidden,
+                      );
+                final ChartLayout? fromLayout = rawFromLayout != null &&
+                        !_sameYAxisRanges(rawFromLayout, targetLayout)
+                    ? rawFromLayout
                     : null;
-                final double span = _zoomEnd - _zoomStart;
-                final bool canPan = zoom != null && span < 1 - 1e-6;
-                return Stack(
-                  children: <Widget>[
-                    Positioned.fill(
-                      child: RepaintBoundary(
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTapDown: (TapDownDetails details) => _handlePointer(details.localPosition, layout),
-                          onHorizontalDragStart: canPan
-                              ? null
-                              : (DragStartDetails details) => _handlePointer(details.localPosition, layout),
-                          onHorizontalDragUpdate: canPan
-                              ? (DragUpdateDetails details) => _panZoomByPixels(details.delta.dx, layout)
-                              : (DragUpdateDetails details) => _handlePointer(details.localPosition, layout),
-                          onLongPressStart: (LongPressStartDetails details) =>
-                              _handlePointer(details.localPosition, layout),
-                          onLongPressMoveUpdate: (LongPressMoveUpdateDetails details) =>
-                              _handlePointer(details.localPosition, layout),
-                          child: CustomPaint(
-                            painter: ChartPainter(
-                              option: option,
-                              layout: layout,
-                              labelStyle: labelStyle,
-                              dataLabelBaseStyle: baseLabel,
-                              gridColor: option.gridColor ?? colorScheme.outlineVariant,
-                              crosshairColor: colorScheme.outline,
-                              surfaceColor: colorScheme.surface,
-                              textScaler: textScaler,
-                              textDirection: textDirection,
-                              activeIndices: activeIndices,
-                              hiddenSeries: _hiddenSeries,
-                              animation: _dataProgress,
-                              fromData: _fromData,
-                              visibility: _visibility,
-                              repaint: _repaint,
-                            ),
-                            child: const SizedBox.expand(),
-                          ),
-                        ),
-                      ),
-                    ),
-                    if (layout.isDrawable && hasWidgetLabels)
-                      Positioned.fromRect(
-                        rect: layout.plotRect,
-                        child: IgnorePointer(
-                          child: ClipRect(
-                            child: ListenableBuilder(
-                              listenable: _repaint,
-                              builder: (BuildContext context, Widget? child) =>
-                                  _buildWidgetLabelLayer(context, option, layout),
-                            ),
-                          ),
-                        ),
-                      ),
-                    if (tooltipData != null)
+
+                Widget buildStack(double progress) {
+                  final double t = progress.clamp(0.0, 1.0).toDouble();
+                  final bool transitioning = fromLayout != null && t < 1;
+                  final ChartLayout layout =
+                      transitioning ? _interpolateAxisLayout(fromLayout, targetLayout, t) : targetLayout;
+                  final List<int?> activeIndices =
+                      option.tooltip.show ? _activeIndices : const <int?>[];
+                  final ChartTooltipData? tooltipData = option.tooltip.show && layout.isDrawable
+                      ? _buildTooltipData(option, layout)
+                      : null;
+                  final double span = _zoomEnd - _zoomStart;
+                  final bool canPan = zoom != null && span < 1 - 1e-6;
+                  return Stack(
+                    children: <Widget>[
                       Positioned.fill(
-                        child: _buildTooltipOverlay(
-                          context: context,
-                          option: option,
-                          layout: layout,
-                          data: tooltipData,
-                          labelStyle: labelStyle,
+                        child: RepaintBoundary(
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTapDown: (TapDownDetails details) => _handlePointer(details.localPosition, layout),
+                            onHorizontalDragStart: canPan
+                                ? null
+                                : (DragStartDetails details) => _handlePointer(details.localPosition, layout),
+                            onHorizontalDragUpdate: canPan
+                                ? (DragUpdateDetails details) => _panZoomByPixels(details.delta.dx, layout)
+                                : (DragUpdateDetails details) => _handlePointer(details.localPosition, layout),
+                            onLongPressStart: (LongPressStartDetails details) =>
+                                _handlePointer(details.localPosition, layout),
+                            onLongPressMoveUpdate: (LongPressMoveUpdateDetails details) =>
+                                _handlePointer(details.localPosition, layout),
+                            child: CustomPaint(
+                              painter: ChartPainter(
+                                option: option,
+                                layout: layout,
+                                labelStyle: labelStyle,
+                                dataLabelBaseStyle: baseLabel,
+                                gridColor: option.gridColor ?? colorScheme.outlineVariant,
+                                crosshairColor: colorScheme.outline,
+                                surfaceColor: colorScheme.surface,
+                                textScaler: textScaler,
+                                textDirection: textDirection,
+                                activeIndices: activeIndices,
+                                hiddenSeries: _hiddenSeries,
+                                animation: _dataProgress,
+                                fromData: _fromData,
+                                visibility: _visibility,
+                                axisFromLayout: transitioning ? fromLayout : null,
+                                axisTransition: transitioning ? t : 1,
+                                repaint: _repaint,
+                              ),
+                              child: const SizedBox.expand(),
+                            ),
+                          ),
                         ),
                       ),
-                  ],
+                      if (layout.isDrawable && hasWidgetLabels)
+                        Positioned.fromRect(
+                          rect: layout.plotRect,
+                          child: IgnorePointer(
+                            child: ClipRect(
+                              child: ListenableBuilder(
+                                listenable: _repaint,
+                                builder: (BuildContext context, Widget? child) =>
+                                    _buildWidgetLabelLayer(context, option, layout),
+                              ),
+                            ),
+                          ),
+                        ),
+                      if (tooltipData != null)
+                        Positioned.fill(
+                          child: _buildTooltipOverlay(
+                            context: context,
+                            option: option,
+                            layout: layout,
+                            data: tooltipData,
+                            labelStyle: labelStyle,
+                          ),
+                        ),
+                    ],
+                  );
+                }
+
+                if (fromLayout == null) {
+                  return buildStack(1);
+                }
+                return AnimatedBuilder(
+                  animation: _visibilityController,
+                  builder: (BuildContext context, Widget? child) {
+                    final double t = Curves.easeOutCubic.transform(_visibilityController.value);
+                    return buildStack(t);
+                  },
                 );
               },
             ),
@@ -573,6 +633,56 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
             ),
         ],
       ),
+    );
+  }
+
+  /// 两条布局的 Y 轴刻度范围是否完全一致；一致时无需做刻度插值与重绘重建。
+  bool _sameYAxisRanges(ChartLayout a, ChartLayout b) {
+    if (a.yAxes.length != b.yAxes.length) {
+      return false;
+    }
+    for (int i = 0; i < a.yAxes.length; i++) {
+      final ValueAxisTicks ta = a.yAxes[i].ticks;
+      final ValueAxisTicks tb = b.yAxes[i].ticks;
+      if ((ta.min - tb.min).abs() > 1e-9 || (ta.max - tb.max).abs() > 1e-9) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /// 按图例显隐进度 [t] 线性插值各 Y 轴的值域；X 轴与绘图区直接采用 [to] 的结果。
+  ChartLayout _interpolateAxisLayout(ChartLayout from, ChartLayout to, double t) {
+    final List<YAxisLayout> yAxes = <YAxisLayout>[
+      for (int i = 0; i < to.yAxes.length; i++)
+        _interpolateYAxisLayout(
+          i < from.yAxes.length ? from.yAxes[i] : to.yAxes[i],
+          to.yAxes[i],
+          t,
+        ),
+    ];
+    return ChartLayout(
+      size: to.size,
+      plotRect: to.plotRect,
+      xAxes: to.xAxes,
+      yAxes: yAxes,
+    );
+  }
+
+  YAxisLayout _interpolateYAxisLayout(YAxisLayout source, YAxisLayout target, double t) {
+    double lerpValue(double a, double b) => a.isFinite && b.isFinite ? a + (b - a) * t : (t < 0.5 ? a : b);
+    return YAxisLayout(
+      axisIndex: target.axisIndex,
+      position: target.position,
+      plotRect: target.plotRect,
+      ticks: ValueAxisTicks(
+        min: lerpValue(source.ticks.min, target.ticks.min),
+        max: lerpValue(source.ticks.max, target.ticks.max),
+        interval: target.ticks.interval,
+        values: target.ticks.values,
+      ),
+      labels: target.labels,
+      showSplitLine: target.showSplitLine,
     );
   }
 

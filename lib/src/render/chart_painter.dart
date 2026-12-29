@@ -35,6 +35,8 @@ class ChartPainter extends CustomPainter {
     this.animation,
     this.fromData = const <List<num?>>[],
     this.visibility,
+    this.axisFromLayout,
+    this.axisTransition = 1,
     super.repaint,
   });
 
@@ -78,6 +80,12 @@ class ChartPainter extends CustomPainter {
   /// 每个系列的显隐动画进度（0..1）；为 null 时全部视为 1。
   final List<double>? visibility;
 
+  /// 图例显隐动画期间 Y 轴刻度过渡的起始布局；为 null 或进度为 1 时不绘制过渡。
+  final ChartLayout? axisFromLayout;
+
+  /// Y 轴刻度过渡进度（0..1，已缓动）：0 为起始布局、1 为目标布局。
+  final double axisTransition;
+
   double get _progress => animation?.value ?? 1.0;
 
   double _factor(int seriesIndex) => LabelGeometry.visibilityFactor(visibility: visibility, seriesIndex: seriesIndex);
@@ -108,30 +116,88 @@ class ChartPainter extends CustomPainter {
     if (!layout.isDrawable) {
       return;
     }
-    _paintGrid(canvas);
+    final ChartLayout? axisFrom = _hasAxisTransition ? axisFromLayout : null;
+    _paintGrid(canvas, axisFrom);
     _paintSeries(canvas);
-    _paintYAxisLabels(canvas);
+    _paintYAxisLabels(canvas, axisFrom);
     _paintXAxisLabels(canvas);
     _paintAxisNames(canvas);
     _paintCrosshair(canvas);
   }
 
-  void _paintGrid(Canvas canvas) {
-    final Paint paint = Paint()
-      ..color = gridColor
-      ..strokeWidth = 1
-      ..style = PaintingStyle.stroke;
+  bool get _hasAxisTransition {
+    final ChartLayout? from = axisFromLayout;
+    return from != null && axisTransition < 1 && from.yAxes.length == layout.yAxes.length;
+  }
+
+  Color _withOpacity(Color color, double opacity) {
+    if (opacity >= 1) {
+      return color;
+    }
+    return color.withValues(alpha: color.a * opacity.clamp(0.0, 1.0));
+  }
+
+  void _paintGrid(Canvas canvas, ChartLayout? axisFrom) {
+    if (axisFrom == null) {
+      final Paint paint = Paint()
+        ..color = gridColor
+        ..strokeWidth = 1
+        ..style = PaintingStyle.stroke;
+      for (final YAxisLayout axis in layout.yAxes) {
+        if (!axis.showSplitLine) {
+          continue;
+        }
+        for (final YAxisLabelLayout label in axis.labels) {
+          canvas.drawLine(
+            Offset(layout.plotRect.left, label.y),
+            Offset(layout.plotRect.right, label.y),
+            paint,
+          );
+        }
+      }
+      return;
+    }
+    final double t = axisTransition.clamp(0.0, 1.0).toDouble();
     for (final YAxisLayout axis in layout.yAxes) {
       if (!axis.showSplitLine) {
         continue;
       }
-      for (final YAxisLabelLayout label in axis.labels) {
-        canvas.drawLine(
-          Offset(layout.plotRect.left, label.y),
-          Offset(layout.plotRect.right, label.y),
-          paint,
+      final int axisIndex = axis.axisIndex;
+      if (axisIndex >= 0 && axisIndex < axisFrom.yAxes.length) {
+        _paintGridSet(
+          canvas,
+          axis,
+          axisFrom.yAxes[axisIndex].labels,
+          _withOpacity(gridColor, 1 - t),
+          skipOpacity: t >= 1,
         );
       }
+      if (t > 0) {
+        _paintGridSet(canvas, axis, axis.labels, _withOpacity(gridColor, t));
+      }
+    }
+  }
+
+  void _paintGridSet(
+    Canvas canvas,
+    YAxisLayout axis,
+    List<YAxisLabelLayout> labels,
+    Color color, {
+    bool skipOpacity = false,
+  }) {
+    if (skipOpacity || color.a <= 0.001) {
+      return;
+    }
+    final Paint paint = Paint()
+      ..color = color
+      ..strokeWidth = 1
+      ..style = PaintingStyle.stroke;
+    for (final YAxisLabelLayout label in labels) {
+      final double y = axis.yOf(label.value);
+      if (y < layout.plotRect.top - 0.5 || y > layout.plotRect.bottom + 0.5) {
+        continue;
+      }
+      canvas.drawLine(Offset(layout.plotRect.left, y), Offset(layout.plotRect.right, y), paint);
     }
   }
 
@@ -429,16 +495,34 @@ class ChartPainter extends CustomPainter {
     }
   }
 
-  void _paintYAxisLabels(Canvas canvas) {
-    for (final YAxisLayout axis in layout.yAxes) {
+  void _paintYAxisLabels(Canvas canvas, ChartLayout? axisFrom) {
+    if (axisFrom == null) {
+      _paintYAxisLabelSet(canvas, layout, layout, 1);
+      return;
+    }
+    final double t = axisTransition.clamp(0.0, 1.0).toDouble();
+    if (t < 1) {
+      _paintYAxisLabelSet(canvas, layout, axisFrom, 1 - t);
+    }
+    if (t > 0) {
+      _paintYAxisLabelSet(canvas, layout, layout, t);
+    }
+  }
+
+  void _paintYAxisLabelSet(Canvas canvas, ChartLayout current, ChartLayout source, double opacity) {
+    if (opacity <= 0.001) {
+      return;
+    }
+    for (int i = 0; i < current.yAxes.length && i < source.yAxes.length; i++) {
+      final YAxisLayout axis = current.yAxes[i];
       final bool onLeft = axis.position == YAxisPosition.left;
-      for (final YAxisLabelLayout label in axis.labels) {
-        final TextPainter painter = _layoutText(label.text);
+      for (final YAxisLabelLayout label in source.yAxes[i].labels) {
+        final TextPainter painter = _layoutText(label.text, opacity: opacity);
         final double dx = onLeft
-            ? layout.plotRect.left - chartYLabelGap - painter.width
-            : layout.plotRect.right + chartYLabelGap;
-        final double maxDy = math.max(0.0, layout.size.height - painter.height);
-        final double dy = (label.y - painter.height / 2).clamp(0.0, maxDy).toDouble();
+            ? current.plotRect.left - chartYLabelGap - painter.width
+            : current.plotRect.right + chartYLabelGap;
+        final double maxDy = math.max(0.0, current.size.height - painter.height);
+        final double dy = (axis.yOf(label.value) - painter.height / 2).clamp(0.0, maxDy).toDouble();
         painter.paint(canvas, Offset(math.max(0.0, dx), dy));
         painter.dispose();
       }
@@ -548,9 +632,14 @@ class ChartPainter extends CustomPainter {
     }
   }
 
-  TextPainter _layoutText(String text) {
+  TextPainter _layoutText(String text, {double opacity = 1}) {
+    TextStyle style = labelStyle;
+    final Color? color = labelStyle.color;
+    if (opacity < 1 && color != null) {
+      style = labelStyle.copyWith(color: color.withValues(alpha: color.a * opacity.clamp(0.0, 1.0)));
+    }
     return TextPainter(
-      text: TextSpan(text: text, style: labelStyle),
+      text: TextSpan(text: text, style: style),
       textDirection: textDirection,
       textScaler: textScaler,
       maxLines: 1,
@@ -572,7 +661,9 @@ class ChartPainter extends CustomPainter {
         oldDelegate.textDirection != textDirection ||
         oldDelegate.animation != animation ||
         !identical(oldDelegate.fromData, fromData) ||
-        !identical(oldDelegate.visibility, visibility);
+        !identical(oldDelegate.visibility, visibility) ||
+        oldDelegate.axisFromLayout != axisFromLayout ||
+        oldDelegate.axisTransition != axisTransition;
   }
 }
 
