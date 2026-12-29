@@ -50,6 +50,9 @@ double _niceInterval(double rawInterval) {
 /// 根据数据与约束计算数值轴的“漂亮刻度”。
 ///
 /// - 未指定 [min]/[max] 时向两侧取整到刻度间隔的整数倍；
+/// - 未指定 [min]/[max]、[includeZero] 为 false 且数据恰好落在自动刻度边界时，
+///   该侧再向外扩一个刻度间隔，避免折线及其数据点贴住绘图区边缘（ECharts 的默认留白效果）；
+///   显式范围与柱状的 0 基线不额外扩展；
 /// - [includeZero] 为 true 且对应边界未显式指定时，轴范围包含 0
 ///   （柱状图必须以 0 为基线）；
 /// - 显式指定的 [min]/[max] 会被严格尊重，刻度从下界按间隔向上生成。
@@ -102,14 +105,22 @@ ValueAxisTicks buildValueAxisTicks({
   }
 
   final double interval = _niceInterval((domainMax - domainMin) / splits);
-  final double tickStart = min != null ? domainMin : (domainMin / interval).floorToDouble() * interval;
-  final double axisMax;
+  double axisMin = min != null ? domainMin : (domainMin / interval).floorToDouble() * interval;
+  double axisMax;
   if (max != null) {
     axisMax = domainMax;
   } else {
-    axisMax = tickStart + ((domainMax - tickStart) / interval).ceilToDouble() * interval;
+    axisMax = axisMin + ((domainMax - axisMin) / interval).ceilToDouble() * interval;
   }
-  final double axisMin = tickStart;
+  if (!includeZero) {
+    final double tolerance = interval.abs() * 1e-9;
+    if (min == null && dataMin <= axisMin + tolerance) {
+      axisMin -= interval;
+    }
+    if (max == null && dataMax >= axisMax - tolerance) {
+      axisMax += interval;
+    }
+  }
 
   final List<double> values = <double>[];
   final int lastIndex = ((axisMax - axisMin) / interval + 1e-6).floor();

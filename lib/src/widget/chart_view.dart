@@ -390,6 +390,7 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
                   textDirection: textDirection,
                   zoomStart: _zoomStart,
                   zoomEnd: _zoomEnd,
+                  hiddenSeries: _hiddenSeries,
                 );
                 final List<int?> activeIndices =
                     option.tooltip.show ? _activeIndices : const <int?>[];

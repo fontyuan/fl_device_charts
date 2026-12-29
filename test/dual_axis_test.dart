@@ -10,6 +10,7 @@ ChartLayout _layoutOf(
   Size size = _canvasSize,
   double zoomStart = 0,
   double zoomEnd = 1,
+  Set<int> hiddenSeries = const <int>{},
 }) {
   return computeChartLayout(
     size: size,
@@ -19,6 +20,7 @@ ChartLayout _layoutOf(
     textDirection: TextDirection.ltr,
     zoomStart: zoomStart,
     zoomEnd: zoomEnd,
+    hiddenSeries: hiddenSeries,
   );
 }
 
@@ -308,6 +310,16 @@ void main() {
       expect(half.yAxes[0].ticks.max, full.yAxes[0].ticks.max);
     });
 
+    test('hiddenSeries excludes those series from the bound Y axis range', () {
+      final ChartLayout full = _layoutOf(_dualAxisOption());
+      final ChartLayout withoutLeft = _layoutOf(_dualAxisOption(), hiddenSeries: <int>{0});
+      expect(full.yAxes[0].ticks.min, greaterThan(0));
+      expect(withoutLeft.yAxes[0].ticks.min, 0);
+      expect(withoutLeft.yAxes[0].ticks.max, 1);
+      expect(withoutLeft.yAxes[1].ticks.min, full.yAxes[1].ticks.min);
+      expect(withoutLeft.yAxes[1].ticks.max, full.yAxes[1].ticks.max);
+    });
+
     test('places top axis labels within canvas and deduplicates overlapping positions safely', () {
       final ChartLayout layout = _layoutOf(_dualAxisOption());
       final XAxisLayout top = layout.xAxes[1];
@@ -341,7 +353,106 @@ void main() {
       expect(painter.layout.xAxes[1].totalCount, 0);
     });
 
-    testWidgets('tooltip groups list only series bound to each X axis', (WidgetTester tester) async {
+    testWidgets('legend toggles rescale both Y axes from their visible series', (WidgetTester tester) async {
+      const ChartOption option = ChartOption(
+        xAxes: <CategoryAxisOption>[
+          CategoryAxisOption(data: <String>['一', '二']),
+        ],
+        yAxes: <ValueAxisOption>[
+          ValueAxisOption(name: '左轴'),
+          ValueAxisOption(name: '右轴'),
+        ],
+        series: <SeriesOption>[
+          LineSeriesOption(name: '左线', data: <num>[10, 30]),
+          LineSeriesOption(name: '右线', data: <num>[100, 300], yAxisIndex: 1),
+        ],
+      );
+      await _pump(tester, option);
+      final ValueAxisTicks initialLeft = _painterOf(tester).layout.yAxes[0].ticks;
+      final ValueAxisTicks initialRight = _painterOf(tester).layout.yAxes[1].ticks;
+      expect(initialLeft.max, greaterThan(30));
+      expect(initialRight.max, greaterThan(300));
+
+      await tester.tap(find.byKey(const ValueKey<String>('fl_device_charts_legend_0')));
+      await tester.pumpAndSettle();
+      expect(_painterOf(tester).layout.yAxes[0].ticks.min, 0);
+      expect(_painterOf(tester).layout.yAxes[0].ticks.max, 1);
+      expect(_painterOf(tester).layout.yAxes[1].ticks.min, initialRight.min);
+      expect(_painterOf(tester).layout.yAxes[1].ticks.max, initialRight.max);
+
+      await tester.tap(find.byKey(const ValueKey<String>('fl_device_charts_legend_1')));
+      await tester.pumpAndSettle();
+      expect(_painterOf(tester).layout.yAxes[1].ticks.min, 0);
+      expect(_painterOf(tester).layout.yAxes[1].ticks.max, 1);
+
+      await tester.tap(find.byKey(const ValueKey<String>('fl_device_charts_legend_1')));
+      await tester.pumpAndSettle();
+      expect(_painterOf(tester).layout.yAxes[1].ticks.min, initialRight.min);
+      expect(_painterOf(tester).layout.yAxes[1].ticks.max, initialRight.max);
+
+      await tester.tap(find.byKey(const ValueKey<String>('fl_device_charts_legend_0')));
+      await tester.pumpAndSettle();
+      expect(_painterOf(tester).layout.yAxes[0].ticks.min, initialLeft.min);
+      expect(_painterOf(tester).layout.yAxes[0].ticks.max, initialLeft.max);
+    });
+
+    testWidgets('series data labels on both Y axes follow legend visibility', (WidgetTester tester) async {
+      final ChartOption option = ChartOption(
+        xAxes: const <CategoryAxisOption>[
+          CategoryAxisOption(data: <String>['一', '二']),
+        ],
+        yAxes: const <ValueAxisOption>[ValueAxisOption(), ValueAxisOption()],
+        series: <SeriesOption>[
+          LineSeriesOption(
+            name: 'L',
+            data: const <num>[10, 30],
+            label: LabelOption(
+              show: true,
+              builder: (BuildContext context, ChartLabelData data) => Text('L${data.value}'),
+            ),
+          ),
+          LineSeriesOption(
+            name: 'R',
+            data: const <num>[100, 300],
+            yAxisIndex: 1,
+            label: LabelOption(
+              show: true,
+              builder: (BuildContext context, ChartLabelData data) => Text('R${data.value}'),
+            ),
+          ),
+        ],
+      );
+      await _pump(tester, option);
+      expect(find.text('L10'), findsOneWidget);
+      expect(find.text('L30'), findsOneWidget);
+      expect(find.text('R100'), findsOneWidget);
+      expect(find.text('R300'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey<String>('fl_device_charts_legend_0')));
+      await tester.pumpAndSettle();
+      expect(find.text('L10'), findsNothing);
+      expect(find.text('L30'), findsNothing);
+      expect(find.text('R100'), findsOneWidget);
+      expect(find.text('R300'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey<String>('fl_device_charts_legend_0')));
+      await tester.pumpAndSettle();
+      expect(find.text('L10'), findsOneWidget);
+      expect(find.text('L30'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey<String>('fl_device_charts_legend_1')));
+      await tester.pumpAndSettle();
+      expect(find.text('R100'), findsNothing);
+      expect(find.text('R300'), findsNothing);
+      expect(find.text('L10'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey<String>('fl_device_charts_legend_1')));
+      await tester.pumpAndSettle();
+      expect(find.text('R100'), findsOneWidget);
+      expect(find.text('R300'), findsOneWidget);
+    });
+
+    testWidgets('tap selects one X axis and tooltip lists only that axis group', (WidgetTester tester) async {
       const ChartOption option = ChartOption(
         xAxes: <CategoryAxisOption>[
           CategoryAxisOption(data: <String>['底一', '底二', '底三']),

@@ -82,10 +82,39 @@ void main() {
         data: <double>[-35, -5],
         splitNumber: 5,
       );
-      expect(ticks.min, -35);
-      expect(ticks.max, -5);
+      expect(ticks.min, -40);
+      expect(ticks.max, 0);
       expect(ticks.interval, 5);
-      expect(ticks.values, <double>[-35, -30, -25, -20, -15, -10, -5]);
+      expect(ticks.values, <double>[-40, -35, -30, -25, -20, -15, -10, -5, 0]);
+    });
+
+    test('leaves headroom when auto line bounds land exactly on data extremes', () {
+      final ValueAxisTicks ticks = buildValueAxisTicks(
+        data: <double>[100, 130, 150, 120, 180, 160],
+        splitNumber: 5,
+      );
+      expect(ticks.min, 80);
+      expect(ticks.max, 200);
+      expect(ticks.interval, 20);
+      expect(ticks.values, <double>[80, 100, 120, 140, 160, 180, 200]);
+    });
+
+    test('explicit bounds and includeZero axes do not gain extra headroom', () {
+      final ValueAxisTicks explicit = buildValueAxisTicks(
+        data: <double>[100, 180],
+        min: 100,
+        max: 180,
+        splitNumber: 5,
+      );
+      expect(explicit.min, 100);
+      expect(explicit.max, 180);
+      final ValueAxisTicks zeroBaseline = buildValueAxisTicks(
+        data: <double>[100, 200],
+        splitNumber: 5,
+        includeZero: true,
+      );
+      expect(zeroBaseline.min, 0);
+      expect(zeroBaseline.max, 200);
     });
 
     test('handles empty data', () {
