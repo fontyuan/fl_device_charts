@@ -136,7 +136,7 @@ Notes:
 
 - `dataZoom.showSlider = false` only hides the slider; you can still **drag the plot** to pan.
 - With two X axes, both category axes remain independent in width/position, but a tap activates **only one** X axis: the axis of the series you tapped, or the axis with the nearest category center when no series is hit. The Tooltip card therefore normally contains a single group (the active axis's category and matching series rows). Tapping the other axis's series switches both the axisPointer and the Tooltip to that axis.
-- Hiding or restoring a series through the legend immediately recomputes both Y axes' ticks and tick labels from the remaining visible series (and repositions Canvas/Widget data labels). If every series on an axis is hidden, that axis falls back to its empty range (`0..1`).
+- Hiding or restoring a series through the legend immediately recomputes both Y axes' ticks and tick labels from the remaining visible series (and repositions Canvas/Widget data labels). If every series bound to an axis is hidden, that axis falls back to the full range of all its bound series (an axis with no bound series keeps `0..1`).
 - When `tooltip.show = false` gestures stop responding; re-enabling does not restore the previous selection.
 
 ---
@@ -183,12 +183,12 @@ Axis rules:
 
 - `xAxes` and `yAxes` must each contain 1 or 2 axes; if both resolve to the same side (for example both explicitly `bottom`) an `ArgumentError` is thrown.
 - When `position` is omitted, index 0 is `bottom` for X / `left` for Y, and index 1 takes the opposite side of the resolved index-0 position.
-- Each Y axis computes ticks and range only from the series bound to it (`yAxisIndex`) that are not hidden by the legend; if a visible bar series is bound to that axis it automatically includes the zero baseline. Hidden series are excluded, so ticks and labels rescale on every legend toggle. The two Y axes are not forced to align ticks.
+- Each Y axis computes ticks and range only from the series bound to it (`yAxisIndex`) that are not hidden by the legend; if a visible bar series is bound to that axis it automatically includes the zero baseline. Hidden series are excluded, so ticks and labels rescale on every legend toggle. When every series bound to an axis is hidden, the axis falls back to the full range of all its bound series instead of collapsing to `0..1`. The two Y axes are not forced to align ticks.
 - **Auto headroom**: when `min` / `max` are omitted on a line-only value axis (no visible bar series and at least one finite value), any side where the data extremum lands exactly on the auto tick bound is extended outward by one tick interval, so the highest/lowest line and its symbols do not sit on the plot edge. Explicit `min` / `max` and zero-including bar axes are not padded (the tallest bar may still touch the top tick).
 - Every value Y axis draws its own `splitLine` by default and can opt out with `SplitLineOption(show: false)`. Category X axes have no `splitLine` and draw no vertical grid lines.
 - Every X axis has its own `data` and band width; all X axes share the same `dataZoom` ratio, converted to each axis's category count. An X axis with empty `data` is valid and draws no points, bars, labels or highlights.
 
-`formatAxisNumber` rules: `|v| >= 1e8` → `1.23亿`; `>= 1e4` → `1.25万`; otherwise thousands separators with up to 4 decimals and trailing zeros trimmed (e.g. `1,200`, `12.5`). Tick intervals use `{1, 2, 2.5, 5, 10} × 10^n`; among candidates the step whose tick count is closest to `splitNumber + 1` wins (a smaller step is kept when counts differ by at most one tick), so hiding/restoring a series does not double label density.
+`formatAxisNumber` rules: `|v| >= 1e8` → `1.23亿`; `>= 1e4` → `1.25万`; otherwise thousands separators with up to 4 decimals and trailing zeros trimmed (e.g. `1,200`, `12.5`). Tick intervals use `{1, 2, 5, 10} × 10^n`; among candidates the step whose tick count is closest to `splitNumber + 1` wins (ties keep the smaller step), so hiding/restoring a series neither doubles label density nor introduces steps such as 25/75/125.
 
 ### Series
 
@@ -659,7 +659,7 @@ Every public class and field has Chinese dartdoc comments visible on hover in yo
 ```bash
 flutter pub get             # use flutter pub get --offline if your mirror is restricted
 flutter analyze             # expected: No issues found!
-flutter test                # currently 92 tests: algorithms, layout, dual axes, labels, symbols, zIndex, interaction
+flutter test                # currently 93 tests: algorithms, layout, dual axes, labels, symbols, zIndex, interaction
 
 cd example
 flutter pub get
