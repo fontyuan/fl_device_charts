@@ -156,8 +156,8 @@ class LabelGeometry {
   /// 公式：`barWidth = min(series.barWidth ?? bandStep * 0.64 / slotCount, bandStep * 0.8 / slotCount)`；
   /// `centerX = xAxis.xOf(dataIndex) - barWidth * slotCount / 2 + barWidth * (slot + 0.5)`；
   /// `zeroY = yAxis.yOf(0)` 与 `valueY = yAxis.yOf(animatedValue)` 各自钳制到 plotRect 上下界；
+  /// `valueY = zeroY + (valueY - zeroY) * visibilityFactor`；
   /// 返回 `Rect.fromLTRB(centerX - barWidth / 2, min(zeroY, valueY), centerX + barWidth / 2, max(zeroY, valueY))`。
-  /// 图例显隐只通过颜色透明度淡入淡出，不再缩放柱体几何，避免与 Y 轴过渡叠加时高度突变。
   ///
   /// `animatedValue == 0` 时得到零基线处零高度矩形；
   /// `bandStep <= 0` / `slotCount <= 0` / `barWidth <= 0` / 轴为空时返回 [Rect.zero]。
@@ -165,6 +165,7 @@ class LabelGeometry {
     required BarSeriesOption series,
     required int dataIndex,
     required double animatedValue,
+    required double visibilityFactor,
     required XAxisLayout xAxis,
     required YAxisLayout yAxis,
     required int slot,
@@ -184,7 +185,8 @@ class LabelGeometry {
     final double groupWidth = barWidth * slotCount;
     final double centerX = xAxis.xOf(dataIndex) - groupWidth / 2 + barWidth * (slot + 0.5);
     final double zeroY = yAxis.yOf(0).clamp(plotRect.top, plotRect.bottom).toDouble();
-    final double valueY = yAxis.yOf(animatedValue).clamp(plotRect.top, plotRect.bottom).toDouble();
+    double valueY = yAxis.yOf(animatedValue).clamp(plotRect.top, plotRect.bottom).toDouble();
+    valueY = zeroY + (valueY - zeroY) * visibilityFactor;
     final double top = math.min(zeroY, valueY);
     final double bottom = math.max(zeroY, valueY);
     return Rect.fromLTRB(centerX - barWidth / 2, top, centerX + barWidth / 2, bottom);
