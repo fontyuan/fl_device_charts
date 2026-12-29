@@ -445,7 +445,7 @@ Animation notes:
 
 - **Entry**: all values grow from 0 to their target (bars from the baseline, lines rising from the bottom).
 - **Data change**: point-by-point interpolation from old to new values (`easeOutCubic`); positions without old data start from 0.
-- **Legend toggle**: bars stretch from the zero baseline and fade; lines / areas / symbols fade.
+- **Legend toggle**: bars stretch from the zero baseline and fade; lines / areas / symbols fade. When hiding/restoring a series changes a Y axis range, the axis range and all data positions interpolate over `legendAnimationDuration` (easeOutCubic) while old and new tick labels/gridlines crossfade, so remaining series and data labels glide to the new scale instead of jumping when the click happens. `legendAnimationDuration: Duration.zero` applies the new range immediately.
 - **Repaint model**: pure Canvas graphics and Canvas text labels are animated by `AnimationController` driving `CustomPainter` repaint (`repaint` Listenable) without rebuilding the Widget tree. When Widget data labels are configured (`label.show == true && label.builder != null`), the internal `WidgetLabelLayer` listens to the same `repaint` Listenable and rebuilds / repositions labels on every animation tick (values stay final). The layer's mount condition is this structural check only and ignores visibility factors, so labels reappear after a legend hide/show cycle.
 
 ---
@@ -659,7 +659,7 @@ Every public class and field has Chinese dartdoc comments visible on hover in yo
 ```bash
 flutter pub get             # use flutter pub get --offline if your mirror is restricted
 flutter analyze             # expected: No issues found!
-flutter test                # currently 93 tests: algorithms, layout, dual axes, labels, symbols, zIndex, interaction
+flutter test                # currently 94 tests: algorithms, layout, dual axes, labels, symbols, zIndex, interaction
 
 cd example
 flutter pub get
