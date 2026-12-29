@@ -438,14 +438,14 @@ Behavior:
 | `height` | `double` | `240` | Total height (including legend and slider) |
 | `width` | `double?` | `null` (fills parent) | Width |
 | `animationDuration` | `Duration` | `450ms` | Entry / data-change animation; `Duration.zero` disables |
-| `legendAnimationDuration` | `Duration` | `250ms` | Legend visibility animation; `Duration.zero` disables |
+| `legendAnimationDuration` | `Duration` | `250ms` | Legend visibility animation; `Duration.zero` disables. When a legend toggle changes a Y axis range, that rescale transition uses 2× this duration |
 | `emptyBuilder` | `WidgetBuilder?` | `null` (`暂无数据`) | Empty-state widget (checked only after validation passes) |
 
 Animation notes:
 
 - **Entry**: all values grow from 0 to their target (bars from the baseline, lines rising from the bottom).
 - **Data change**: point-by-point interpolation from old to new values (`easeOutCubic`); positions without old data start from 0.
-- **Legend toggle**: bars stretch from the zero baseline and fade; lines / areas / symbols fade. When hiding/restoring a series changes a Y axis range, the axis range and all data positions interpolate over `legendAnimationDuration` (easeOutCubic) while old and new tick labels/gridlines crossfade, so remaining series and data labels glide to the new scale instead of jumping when the click happens. `legendAnimationDuration: Duration.zero` applies the new range immediately.
+- **Legend toggle**: bars stretch from the zero baseline and fade; lines / areas / symbols fade (both use `legendAnimationDuration` with easeOutCubic). When hiding/restoring a series changes a Y axis range, the range and all series/data-label positions interpolate separately over **2× `legendAnimationDuration`** with a gentle **easeInOutCubic** curve, while old and new tick labels/gridlines crossfade through the interpolated mapping. The longer symmetric curve prevents large range changes (for example 600→120) from rushing across the plot in a quarter second. `legendAnimationDuration: Duration.zero` applies the new range immediately.
 - **Repaint model**: pure Canvas graphics and Canvas text labels are animated by `AnimationController` driving `CustomPainter` repaint (`repaint` Listenable) without rebuilding the Widget tree. When Widget data labels are configured (`label.show == true && label.builder != null`), the internal `WidgetLabelLayer` listens to the same `repaint` Listenable and rebuilds / repositions labels on every animation tick (values stay final). The layer's mount condition is this structural check only and ignores visibility factors, so labels reappear after a legend hide/show cycle.
 
 ---

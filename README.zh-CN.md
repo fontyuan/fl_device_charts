@@ -438,14 +438,14 @@ DataZoomOption(
 | `height` | `double` | `240` | 总高度（含图例与滑块） |
 | `width` | `double?` | `null`（撑满父容器） | 宽度 |
 | `animationDuration` | `Duration` | `450ms` | 入场/数据切换动画；`Duration.zero` 关闭 |
-| `legendAnimationDuration` | `Duration` | `250ms` | 图例显隐动画；`Duration.zero` 关闭 |
+| `legendAnimationDuration` | `Duration` | `250ms` | 图例显隐动画；`Duration.zero` 关闭。图例切换导致 Y 轴范围变化时，刻度重算过渡使用该时长的 2 倍 |
 | `emptyBuilder` | `WidgetBuilder?` | `null`（显示“暂无数据”） | 无数据占位（校验通过后才判断空态） |
 
 动画说明：
 
 - **入场**：所有系列数值从 0 生长到目标值（柱体从基线长出、折线从底部升起）。
 - **数据切换**：按旧值 → 新值逐点插值（`easeOutCubic`）；旧数据缺失的位置从 0 开始。
-- **图例显隐**：柱状系列从 0 基线伸缩 + 整体淡入淡出；折线/面积/数据点淡入淡出。如果隐藏/恢复系列改变了 Y 轴范围，值域与全部数据位置会在 `legendAnimationDuration` 内按 easeOutCubic 平滑插值到新比例，同时新旧刻度标签/网格线交叉淡入淡出，剩余系列与数据标签不会在点击瞬间跳变；`legendAnimationDuration: Duration.zero` 时立即应用新范围。
+- **图例显隐**：柱状系列从 0 基线伸缩 + 整体淡入淡出；折线/面积/数据点淡入淡出（均使用 `legendAnimationDuration` 与 easeOutCubic）。如果隐藏/恢复系列改变了 Y 轴范围，值域与全部系列/数据标签位置会**单独**在 **2 倍 `legendAnimationDuration`** 内按对称缓和的 **easeInOutCubic** 平滑插值，同时新旧刻度标签/网格线随插值映射交叉淡入淡出。更长且首尾都缓的曲线可避免 600→120 这类大跨度刻度在四分之一秒内飞速滑过；`legendAnimationDuration: Duration.zero` 时立即应用新范围。
 - **重绘方式**：纯 Canvas 图形与 Canvas 文本标签的动画由 `AnimationController` 驱动 `CustomPainter` 重绘（`repaint` Listenable），不重建 Widget 树；当配置了 Widget 数据标签（`label.show == true && label.builder != null`）时，内部 `WidgetLabelLayer` 叠层会监听同一 `repaint` 并在每个动画 tick 重建 / 重排标签位置（数据值仍保持最终值）。Widget 标签层是否挂载只取决于这一结构条件，与显隐因子无关，因此图例隐藏后再显示时标签能重新出现。
 
 ---

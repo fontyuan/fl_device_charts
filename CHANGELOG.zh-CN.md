@@ -14,7 +14,7 @@
 ### 变更
 
 - **双轴每次点击只选中一条 X 轴**：点击折线点或柱体只激活该系列所在的 X 轴；点击绘图区空白处选择类目中心离点击位置最近的 X 轴（距离相同取轴索引较小者）。只生成一条 axisPointer 竖线、一组高亮点与一个 Tooltip 分组，其余 `activeIndices` 槽位保持 `null`。迁移：此前点击会同时选中全部 X 轴并输出两个 Tooltip 分组；现在点击另一条轴上的系列即可切换
-- **图例切换平滑重算 Y 轴**：隐藏系列不参与两条 Y 轴的范围 / 刻度 / 标签；恢复系列后重新计算，Canvas 与 Widget 数据标签按新布局重排。若某轴绑定的全部系列被隐藏，该轴回退到全部绑定系列的完整范围（没有绑定系列的空轴仍为 `0..1`）。当范围变化时，Y 轴值域与全部系列/标签位置会在 `legendAnimationDuration` 内按 `easeOutCubic` 插值，同时新旧刻度标签/网格线通过 `ChartPainter.axisFromLayout` / `axisTransition` 交叉淡入淡出；`Duration.zero` 时立即应用新范围
+- **图例切换平滑重算 Y 轴**：隐藏系列不参与两条 Y 轴的范围 / 刻度 / 标签；恢复系列后重新计算，Canvas 与 Widget 数据标签按新布局重排。若某轴绑定的全部系列被隐藏，该轴回退到全部绑定系列的完整范围（没有绑定系列的空轴仍为 `0..1`）。当范围变化时，Y 轴值域与全部系列/标签位置由独立的刻度控制器在 **2 倍 `legendAnimationDuration`** 内按 **easeInOutCubic** 插值，同时新旧刻度标签/网格线通过 `ChartPainter.axisFromLayout` / `axisTransition` 交叉淡入淡出；图例显隐仍按 `legendAnimationDuration` 与 easeOutCubic 淡入淡出。更长且首尾缓的曲线避免大跨度刻度滑动过快；`Duration.zero` 时立即应用新范围
 - **`BarSeriesOption.barRadius` 默认值从 `4` 改为 `0`**：柱体默认直角。迁移：需要圆角时请显式设置 `barRadius`（如 `barRadius: 4`）
 - **`LegendOption.iconShape` 改为可空且默认 `null`**：图例默认跟随折线系列的 `symbolShape`（柱状或未设置 symbol 的系列用 `circle`）；显式设置 `LegendOption.iconShape` 或 `SeriesOption.legendIconShape` 仍可覆盖。迁移：需要强制圆形图例时传 `iconShape: LegendIconShape.circle`（或系列级覆盖）
 - **纯折线数值轴自动留白与稳定步长**：未指定 `min` / `max` 且数据极值恰好落在自动刻度边界时，该侧向外扩一个刻度间隔，避免极值紧贴绘图区边缘。刻度步长从 `{1, 2, 5, 10} × 10^n` 候选中选择使刻度数量最接近 `splitNumber + 1` 的步长（相同时保留较小步长），避免隐藏系列后标签密度翻倍或出现 25 / 75 / 125 这类不直观步长。显式范围与包含 0 的柱状轴不受影响
