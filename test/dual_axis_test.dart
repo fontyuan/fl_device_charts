@@ -536,11 +536,21 @@ void main() {
       expect(midTicks.max, lessThan(oldTicks.max));
       expect(mid.layout.yOf(0, 10), isNot(closeTo(oldY, 1e-6)));
 
+      // 图例显隐（200ms）结束时，Y 轴刻度过渡（2 倍时长 = 400ms）才进行到一半，
+      // 且改用 easeInOutCubic：开始与结束都更缓，不再前段冲得很快。
+      await tester.pump(const Duration(milliseconds: 150));
+      final ChartPainter half = _painterOf(tester);
+      expect(half.axisFromLayout, isNotNull);
+      expect(half.axisTransition, closeTo(0.5, 0.02));
+      expect(half.visibility![1], 0);
+      final ValueAxisTicks halfTicks = half.layout.yAxes.single.ticks;
+      expect(halfTicks.max, lessThan(midTicks.max));
+
       await tester.pumpAndSettle();
       final ChartPainter done = _painterOf(tester);
       expect(done.axisFromLayout, isNull);
       expect(done.axisTransition, 1);
-      expect(done.layout.yAxes.single.ticks.max, lessThan(midTicks.max));
+      expect(done.layout.yAxes.single.ticks.max, lessThan(halfTicks.max));
       expect(tester.takeException(), isNull);
     });
 

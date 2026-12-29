@@ -48,6 +48,8 @@ class ChartView extends StatefulWidget {
   final Duration animationDuration;
 
   /// 图例切换系列显隐的动画时长；设为 [Duration.zero] 可关闭。
+  /// 当图例显隐导致 Y 轴范围变化时，刻度与数据位置的过渡使用该时长的 2 倍与 easeInOutCubic，
+  /// 避免大跨度刻度（如 600→120）在显隐动画期间滑动过快。
   final Duration legendAnimationDuration;
 
   /// 无数据时的占位构建器，默认显示“暂无数据”。
@@ -60,6 +62,7 @@ class ChartView extends StatefulWidget {
 class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
   late final AnimationController _dataController;
   late final AnimationController _visibilityController;
+  late final AnimationController _axisController;
   late final Animation<double> _dataProgress;
   late final Listenable _repaint;
 
@@ -87,10 +90,12 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
     _dataController = AnimationController(vsync: this, duration: widget.animationDuration);
     _visibilityController = AnimationController(vsync: this, duration: widget.legendAnimationDuration)
       ..value = 1;
+    _axisController = AnimationController(vsync: this, duration: _axisTransitionDuration)
+      ..value = 1
+      ..addStatusListener(_handleAxisTransitionStatus);
     _dataProgress = _dataController.drive(CurveTween(curve: Curves.easeOutCubic));
     _repaint = Listenable.merge(<Listenable>[_dataController, _visibilityController]);
     _visibilityController.addListener(_applyVisibility);
-    _visibilityController.addStatusListener(_handleVisibilityStatus);
 
     final int count = widget.option.series.length;
     _visibility = List<double>.filled(count, 1);
@@ -110,6 +115,9 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
     }
     if (_visibilityController.duration != widget.legendAnimationDuration) {
       _visibilityController.duration = widget.legendAnimationDuration;
+    }
+    if (_axisController.duration != _axisTransitionDuration) {
+      _axisController.duration = _axisTransitionDuration;
     }
 
     final ChartOption option = widget.option;
@@ -165,11 +173,17 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
   @override
   void dispose() {
     _visibilityController.removeListener(_applyVisibility);
-    _visibilityController.removeStatusListener(_handleVisibilityStatus);
     _visibilityController.dispose();
+    _axisController.removeStatusListener(_handleAxisTransitionStatus);
+    _axisController.dispose();
     _dataController.dispose();
     super.dispose();
   }
+
+  /// Y 轴刻度过渡时长：比图例显隐更慢（2 倍）且用 easeInOutCubic，
+  /// 避免 600→120 这类大范围变化在 250ms 内快速滑动。
+  Duration get _axisTransitionDuration =>
+      Duration(microseconds: widget.legendAnimationDuration.inMicroseconds * 2);
 
   void _runDataAnimation() {
     if (widget.animationDuration <= Duration.zero) {
@@ -188,7 +202,7 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
     }
   }
 
-  void _handleVisibilityStatus(AnimationStatus status) {
+  void _handleAxisTransitionStatus(AnimationStatus status) {
     // forward(from: 0) 会先把 value 设为 0 并短暂报告 dismissed，不能把它当作动画结束。
     if (status != AnimationStatus.completed) {
       return;
@@ -280,6 +294,12 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
       _hiddenSeries = next;
     });
     _startVisibilityAnimation();
+    if (widget.legendAnimationDuration > Duration.zero) {
+      _axisController.duration = _axisTransitionDuration;
+      _axisController.forward(from: 0);
+    } else {
+      _axisController.value = 1;
+    }
   }
 
   void _startVisibilityAnimation() {
@@ -617,9 +637,9 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
                   return buildStack(1);
                 }
                 return AnimatedBuilder(
-                  animation: _visibilityController,
+                  animation: _axisController,
                   builder: (BuildContext context, Widget? child) {
-                    final double t = Curves.easeOutCubic.transform(_visibilityController.value);
+                    final double t = Curves.easeInOutCubic.transform(_axisController.value);
                     return buildStack(t);
                   },
                 );
