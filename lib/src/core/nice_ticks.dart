@@ -45,14 +45,14 @@ List<double> _niceIntervals(double rawInterval) {
 ///   避免折线与 symbol/标签贴住绘图区边缘被裁切；包含 0 的正向柱状轴不会把 0 基线继续向下扩；
 ///   显式指定的边界不额外扩展；
 /// - [includeZero] 为 true 且对应边界未显式指定时，轴范围包含 0
-///   （柱状图必须以 0 为基线）；
+///   （默认 true，数值轴默认包含 0 基线，与 ECharts 的 `scale: false` 默认一致）；
 /// - 显式指定的 [min]/[max] 会被严格尊重，刻度从下界按间隔向上生成。
 ValueAxisTicks buildValueAxisTicks({
   required Iterable<double> data,
   double? min,
   double? max,
   int splitNumber = 5,
-  bool includeZero = false,
+  bool includeZero = true,
 }) {
   final int splits = splitNumber < 1 ? 1 : splitNumber;
 

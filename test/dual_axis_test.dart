@@ -254,7 +254,7 @@ void main() {
       final ChartLayout layout = _layoutOf(_dualAxisOption(rightSplitLine: const SplitLineOption(show: false)));
       final YAxisLayout left = layout.yAxes[0];
       final YAxisLayout right = layout.yAxes[1];
-      expect(left.ticks.min, greaterThan(0));
+      expect(left.ticks.min, 0);
       expect(right.ticks.min, 0);
       expect(right.ticks.max, greaterThanOrEqualTo(0.5));
       expect(left.showSplitLine, isTrue);
@@ -350,10 +350,12 @@ void main() {
       final ValueAxisTicks onlyA = _layoutOf(option, hiddenSeries: <int>{1}).yAxes.single.ticks;
       final ValueAxisTicks onlyB = _layoutOf(option, hiddenSeries: <int>{0}).yAxes.single.ticks;
       final ValueAxisTicks none = _layoutOf(option, hiddenSeries: <int>{0, 1}).yAxes.single.ticks;
-      expect(onlyA.min, 50);
+      expect(full.min, 0);
+      expect(onlyA.min, 0);
       expect(onlyA.max, 250);
-      expect(onlyB.max, lessThan(full.max));
-      expect(onlyA.min, greaterThan(full.min));
+      expect(onlyA.max, lessThan(full.max));
+      // 隐藏低值系列后剩余高值系列的最大值不变，而 0 基线固定，刻度也保持不变。
+      expect(onlyB.max, full.max);
       expect(none.min, full.min);
       expect(none.max, full.max);
       expect(none.interval, full.interval);
@@ -520,7 +522,7 @@ void main() {
           CategoryAxisOption(data: <String>['一', '二']),
         ],
         series: <SeriesOption>[
-          LineSeriesOption(name: '低', data: <num>[100, 120]),
+          LineSeriesOption(name: '低', data: <num>[80, 100]),
           LineSeriesOption(name: '高', data: <num>[105, 125]),
         ],
       );
@@ -530,7 +532,7 @@ void main() {
         legendAnimationDuration: const Duration(milliseconds: 200),
       );
       final ValueAxisTicks oldTicks = _painterOf(tester).layout.yAxes.single.ticks;
-      final double oldY = _painterOf(tester).layout.yOf(0, 105);
+      final double oldY = _painterOf(tester).layout.yOf(0, 95);
 
       await tester.tap(find.byKey(const ValueKey<String>('fl_device_charts_legend_1')));
       await tester.pump();
@@ -549,7 +551,7 @@ void main() {
       expect(mid.immediateYAxisIndices, isEmpty);
       expect(mid.axisTargetLayout, isNull);
       expect(midTicks.max, lessThan(oldTicks.max));
-      expect(mid.layout.yOf(0, 105), isNot(closeTo(oldY, 1e-6)));
+      expect(mid.layout.yOf(0, 95), isNot(closeTo(oldY, 1e-6)));
 
       // 图例显隐（200ms）结束时，Y 轴刻度过渡（2 倍时长 = 400ms）才进行到一半，
       // 且改用 easeInOutCubic：开始与结束都更缓，不再前段冲得很快。
@@ -614,15 +616,15 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('minimum Y tick stays at the plot bottom while it fades in during a range expansion',
+    testWidgets('negative minimum Y tick stays at the plot bottom while it fades in during a range expansion',
         (WidgetTester tester) async {
       const ChartOption option = ChartOption(
         xAxes: <CategoryAxisOption>[
           CategoryAxisOption(data: <String>['一', '二']),
         ],
         series: <SeriesOption>[
-          LineSeriesOption(name: '低', data: <num>[60, 90]),
-          LineSeriesOption(name: '高', data: <num>[110, 280]),
+          LineSeriesOption(name: '低', data: <num>[-80, -70]),
+          LineSeriesOption(name: '高', data: <num>[-60, -50]),
         ],
       );
       await _pump(
@@ -630,20 +632,20 @@ void main() {
         option,
         legendAnimationDuration: const Duration(milliseconds: 200),
       );
-      expect(_painterOf(tester).layout.yAxes.single.ticks.min, 50);
+      expect(_painterOf(tester).layout.yAxes.single.ticks.min, -100);
       await tester.tap(find.byKey(const ValueKey<String>('fl_device_charts_legend_0')));
       await tester.pumpAndSettle();
-      expect(_painterOf(tester).layout.yAxes.single.ticks.min, 100);
+      expect(_painterOf(tester).layout.yAxes.single.ticks.min, -80);
 
-      // 恢复低值系列：最小值 100 -> 50，属于 ≤30% 的平滑范围变化。
+      // 恢复低值系列：最小值 -80 -> -100，属于 ≤30% 的平滑范围变化。
       await tester.tap(find.byKey(const ValueKey<String>('fl_device_charts_legend_0')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
       final ChartPainter mid = _painterOf(tester);
       expect(mid.axisFromLayout, isNotNull);
       expect(mid.immediateYAxisIndices, isEmpty);
-      expect(mid.layout.yAxes.single.ticks.min, lessThan(100));
-      expect(mid.layout.yAxes.single.ticks.min, greaterThan(50));
+      expect(mid.layout.yAxes.single.ticks.min, lessThan(-80));
+      expect(mid.layout.yAxes.single.ticks.min, greaterThan(-100));
 
       final _LabelRecordingCanvas canvas = _LabelRecordingCanvas();
       mid.paint(canvas, mid.layout.size);
