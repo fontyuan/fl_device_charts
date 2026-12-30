@@ -148,7 +148,7 @@ class _DemoPageState extends State<DemoPage> {
       List<String>.generate(100000, (int i) => '${i + 1}');
   static final List<num> _largeBarData = List<num>.generate(
     10000,
-    (int i) => 40 + 25 * math.sin(i / 17) + 10 * math.cos(i / 5.5),
+    (int i) => 40 + 25 * math.sin(i / 50 + 0.5) + 6 * math.cos(i / 18 + 0.3),
   );
   static final List<String> _largeBarCategories =
       List<String>.generate(10000, (int i) => '${i + 1}');
@@ -395,19 +395,18 @@ class _DemoPageState extends State<DemoPage> {
           const _LargeLineCard(),
           const SizedBox(height: 16),
           _ChartCard(
-            title: '大数据量柱状图（1 万类目，精确批量绘制）',
-            subtitle: '不聚合类目、不改变数值：直角柱合并为一次 drawRawPoints 批量绘制；圆角宽柱每系列合并为单个 Path；柱宽 < 2px 自动直角；高密度自动跳过数据标签，放大后恢复',
+            title: '大数据量柱状图（1 万类目，带 dataZoom）',
+            subtitle: '默认窗口显示 100 个类目，可左右拖动绘图区或滑块平移查看全量；不聚合数据：直角/细柱用一次 drawRawPoints 批量绘制，圆角宽柱合并为单个 Path；柱宽 < 2px 自动直角并跳过数据标签',
             child: ChartView(
               option: ChartOption(
                 xAxes: <CategoryAxisOption>[
                   CategoryAxisOption(data: _largeBarCategories),
                 ],
+                dataZoom: const DataZoomOption(start: 0.4, end: 0.41),
                 series: <SeriesOption>[
                   BarSeriesOption(
                     name: '1 万类目序列',
                     data: _largeBarData,
-                    barRadius: 4,
-                    label: const LabelOption(show: true),
                   ),
                 ],
               ),
@@ -438,7 +437,7 @@ class _LargeLineCardState extends State<_LargeLineCard> {
     return _ChartCard(
       title: '大数据量折线（10 万点 · sampling: ${_sampling.name}）',
       subtitle: '移动端宽度下 auto 在可见点数 > 2×宽度时按逻辑像素桶做 min-max 包络；'
-          '可切换 LTTB / average / min / max / minMax / none；高密度自动跳过 symbol 与数据标签，Tooltip 与点击仍对应原始索引',
+          '可切换 LTTB / average / min / max / minMax / none；高密度自动跳过 symbol 与数据标签，Tooltip 与点击仍对应原始索引；默认显示 5% 窗口（可拖动平移 dataZoom）',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
@@ -468,6 +467,7 @@ class _LargeLineCardState extends State<_LargeLineCard> {
               xAxes: <CategoryAxisOption>[
                 CategoryAxisOption(data: _DemoPageState._largeLineCategories),
               ],
+              dataZoom: const DataZoomOption(start: 0, end: 0.05),
               series: <SeriesOption>[
                 LineSeriesOption(
                   name: '10 万点序列',
