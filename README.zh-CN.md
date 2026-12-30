@@ -252,6 +252,7 @@ const BarSeriesOption(
 - **断点与索引**：`null` / 非有限值会把数据拆成独立段，采样分段处理、绝不跨断点连线；采样结果保留原始数据索引，Tooltip、axisPointer 高亮点与点击命中始终使用原始数据及其索引。数值动画期间按当前动画值采样。
 - **高密度自动跳过（始终生效）**：折线系列可见有限原始点数超过 `2 × plotRect.width` 时，自动跳过该系列 symbol 与数据标签（`formatter` / `builder` 都不调用），即使 `sampling: none` 也生效；柱状系列平均类目带宽小于 2 逻辑像素（可见类目数 > `plotRect.width / 2`）时自动跳过数据标签。窗口变稀疏（例如放大或收窄 `dataZoom` 窗口）后自动恢复。
 - **柱状保持精确**：不合并类目、不聚合数值。直角柱（包括全部柱宽小于 2 逻辑像素、自动使用直角/跳过圆角的细柱）每个系列合并为一次 `canvas.drawRawPoints` 调用（竖向线段，`strokeWidth = 柱宽` 且 butt cap，与填充矩形等价）；保留正圆角（柱宽 ≥ 2px）的柱每个系列合并为单个 `Path` 并只调用一次 `canvas.drawPath`。这样既避免逐根 `drawRRect`，也避免 1 万个子路径 `Path` 带来的极端栅格化卡顿。只遍历可见类目。
+- **极高密度说明**：当 1 万个柱状类目被压缩到几百逻辑像素时，每根柱远窄于 1 像素，抗锯齿栅格化会呈现细密竖条纹 / 摩尔纹，但每个类目仍按原始数值精确绘制，这不是数据错误；使用 `dataZoom` 查看更窄窗口即可（示例默认显示 100 个类目窗口，可拖动滑块/绘图区平移）。
 - **布局热点优化**：X 轴可见类目超过 64 个时，先均匀抽样 24 个标签估算抽稀间隔，再只测量并缓存实际绘制的标签（避免每帧对每个可见类目做 TextPainter 测量）；文本测量结果使用有上限的缓存。传入相同引用数据列表的系列跳过逐点比较扫描。仅选中/十字线变化时（option、尺寸、样式、zoom 与隐藏集合未变）`ChartView` 复用目标 `ChartLayout`；`ChartPainter` 按 option/layout/动画进度缓存折线采样几何与折线/面积 `Path`，因此 10 万点折线上拖动指针不会每帧重新采样或重建路径。
 - **交互不变**：Tooltip、点击选中、十字线与 dataZoom 始终基于原始类目索引，不基于采样点。
 
@@ -691,7 +692,7 @@ flutter test                # example 冒烟测试：8 张图渲染、图例切�
 - 数据标签（文本 `formatter` + 带图标 Widget `builder`、位置、`hideOverlap`、标签随图例显隐更新）
 - 折线数据点形状（`symbolShape` 四种内置形状；图例与 axisPointer 高亮点默认跟随系列 symbol）
 - 系列层级（`zIndex` 叠层，图例与 Tooltip 顺序不变）
-- 大数据量（10 万点折线 + `LineSampling` 下拉切换 `auto`/`lttb`/`average`/`min`/`max`/`minMax`/`none`；1 万类目柱状批量 `Path` 绘制）
+- 大数据量（10 万点折线 + `LineSampling` 下拉切换 `auto`/`lttb`/`average`/`min`/`max`/`minMax`/`none`，默认 5% dataZoom 窗口；1 万类目柱状 + 100 类目 dataZoom 窗口与批量绘制）
 
 大数据量本地 benchmark（不进入 CI 门禁）：
 
