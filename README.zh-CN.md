@@ -2,7 +2,7 @@
 
 [English](README.md) | 简体中文
 
-<img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="license" /> <img src="https://img.shields.io/badge/Flutter-%3E%3D3.27-02569B?logo=flutter" alt="flutter" /> <img src="https://img.shields.io/badge/version-0.2.0-5470C6" alt="version" />
+<img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="license" /> <img src="https://img.shields.io/badge/Flutter-%3E%3D3.27-02569B?logo=flutter" alt="flutter" /> <img src="https://img.shields.io/badge/version-0.3.0-5470C6" alt="version" />
 
 轻量、零第三方依赖的 Flutter 图表包，采用 ECharts 风格声明式配置，基于 `CustomPainter` 纯 Canvas 绘制。
 
@@ -12,7 +12,7 @@
   <img src="doc/images/overview_dark.png" width="360" alt="fl_device_charts 深色示例" />
 </p>
 
-**0.3.0（未发布）在 0.2.0 基础上新增：**
+**0.3.0 新增：**
 
 - 折线图、柱状图及二者组合图
 - **双 Y 轴（左 / 右）与双 X 轴（底 / 顶）**：每条 Y 轴独立刻度、独立范围与独立 `splitLine`；每条 X 轴可拥有独立类目与带宽；系列通过 `xAxisIndex` / `yAxisIndex` 绑定到轴；点击时只选中一条 X 轴，因此只出现一条 axisPointer 与一个 Tooltip 分组；双 Y 轴时切换图例不改变刻度范围（与 ECharts 一致），单 Y 轴时按可见系列重算
@@ -50,7 +50,7 @@ dependencies:
   fl_device_charts:
     git:
       url: https://github.com/fontyuan/fl_device_charts.git
-      ref: main # 也可写 tag / commit，例如 v0.2.0
+      ref: main # 也可写 tag / commit，例如 v0.3.0
 ```
 
 ### 方式二：本地 path 依赖（同机并行开发）
@@ -136,7 +136,7 @@ class SalesChart extends StatelessWidget {
 
 - `dataZoom.showSlider = false` 只是隐藏滑块，依然可以**拖动绘图区**平移窗口。
 - 双 X 轴时，两条类目轴的带宽与位置仍各自独立，但一次点击**只激活一条 X 轴**：优先取被点击系列所属轴，没有命中系列时取类目中心最近的轴。因此 Tooltip 卡片通常只包含一个分组（当前激活轴的类目标题与对应系列）；点击另一条轴的系列会同时切换 axisPointer 与 Tooltip 到那一条轴。
-- 单 Y 轴图表在通过图例隐藏或恢复系列后，会按剩余可见系列重算该轴刻度与标签（Canvas / Widget 数据标签同步重排）；若全部绑定系列都被隐藏，则回退到全部绑定系列的完整范围（没有任何绑定系列的空轴仍为 `0..1`）。双 Y 轴图表的两条轴始终保持全部绑定系列算出的刻度（与 ECharts 一致），图例显隐只影响系列本身。
+- 单 Y 轴图表在通过图例隐藏或恢复系列后，会按剩余可见系列重算该轴刻度与标签，并采用[动画说明](#chartview)中的自适应过渡（Canvas / Widget 数据标签同步重排）。若全部绑定系列都被隐藏，则回退到全部绑定系列的完整范围；没有任何绑定系列、或可见系列都没有有限值的轴仍保持 `0..1`。双 Y 轴图表的两条轴始终保持全部绑定系列算出的刻度（与 ECharts 一致），图例显隐只影响系列本身。
 - `tooltip.show = false` 时手势不再响应；重新开启不会恢复关闭前的选中状态。
 
 ---
@@ -448,6 +448,7 @@ DataZoomOption(
 - **图例显隐**：柱状系列从 0 基线伸缩 + 整体淡入淡出；折线/面积/数据点淡入淡出（均使用 `legendAnimationDuration` 与 easeOutCubic）。双 Y 轴图表不改变 Y 轴刻度，因此没有刻度过渡。**单 Y 轴**图表在图例切换导致范围变化时采用自适应方案：
   - **小范围变化（≤ 30%）**：数据位置与轴范围在 **2 倍 `legendAnimationDuration`** 内按对称缓和的 **easeInOutCubic** 平滑插值，同时新旧刻度标签/网格线随插值映射交叉淡入淡出；过渡中的刻度标签会被钳制在绘图区竖直范围内，使新进入的最小刻度（如 100→50）在绘图区底边原位淡入，而不是滑到 X 轴标签区域里；
   - **大范围变化（> 30%，如 600→120）**：刻度标签与网格线**立即切换到最终固定位置**（不滑动、不交叉淡化叠影）；仅系列、柱体与数据标签在 2 倍 `legendAnimationDuration` 内平滑移动到新比例；
+  - **连续切换**：刻度过渡尚未结束时再次点击图例，新过渡会从当前实际渲染的插值布局续接，刻度与系列平滑继续，不会跳回上一轮的目标范围；
   - `legendAnimationDuration: Duration.zero` 时立即应用新范围。
 - **重绘方式**：纯 Canvas 图形与 Canvas 文本标签的动画由 `AnimationController` 驱动 `CustomPainter` 重绘（`repaint` Listenable），不重建 Widget 树；当配置了 Widget 数据标签（`label.show == true && label.builder != null`）时，内部 `WidgetLabelLayer` 叠层会监听同一 `repaint` 并在每个动画 tick 重建 / 重排标签位置（数据值仍保持最终值）。Widget 标签层是否挂载只取决于这一结构条件，与显隐因子无关，因此图例隐藏后再显示时标签能重新出现。
 
@@ -605,7 +606,7 @@ DataZoomOption, ChartDataZoomSliderBuilder, ChartDataZoomSliderData
 // 组件与图形
 ChartView, ChartLegendIcon, LegendIconPainter, ChartPainter, ChartLayout,
 XAxisLayout, YAxisLayout, computeChartLayout, validateChartOption,
-YAxisLabelLayout, XAxisLabelLayout
+YAxisLabelLayout, XAxisLabelLayout, AxisTransition
 
 // 算法、常量与工具
 ValueAxisTicks, buildValueAxisTicks, formatAxisNumber, BandScale, LinearScale,
@@ -629,7 +630,7 @@ kDefaultSeriesColors, chartYLabelGap, chartXLabelGap, chartAxisNameGap
 - 入场动画为“数值从 0 生长”，不是从左到右描线。
 - dataZoom 仅支持**平移**窗口，不支持双指缩放/拖手柄改窗口宽度（窗口范围由 `start` / `end` 决定）；各 Y 轴范围不随窗口重算；所有 X 轴共享同一个窗口比例。
 - X 轴标签会自动抽稀，但**不做省略号截断**（超长标签会被钳制在画布内）。
-- 自定义 Tooltip 定位锚点是（第一个输出分组所在 X 轴的类目中心 X，绘图区中心 Y），不跟随手指 Y 坐标。默认 `tapOutside` 模式下 Tooltip 卡片会吸收落在自身的点击，卡片外按下指针即隐藏。
+- 自定义 Tooltip 定位锚点是（第一个输出分组所在 X 轴的类目中心 X，绘图区中心 Y），不跟随手指 Y 坐标。两种 `dismissMode` 下 Tooltip 卡片都会吸收落在自身的点击；默认 `tapOutside` 模式下在卡片外按下指针即隐藏。
 - 数据标签默认关闭；默认文本是原始数值字符串；`hideOverlap` 默认关闭且只处理 Canvas 纯文本标签；不存在按像素测量 Widget 标签后隐藏重叠的机制。
 - **Widget 标签限制**：永远渲染在全部 Canvas 内容（包括更高 `zIndex` 的图形与文本）之上，不会被它们遮挡；不参与 `hideOverlap`；不可交互；随每个动画 tick 重建并重排位置；`builder` 可能被多次调用，需保持幂等。
 - 折线 symbol 只支持 `circle` / `square` / `triangle` / `diamond` 四种内置形状；图例的 `iconBuilder` 用于自定义图例，不复用为数据点。
@@ -662,7 +663,7 @@ kDefaultSeriesColors, chartYLabelGap, chartXLabelGap, chartAxisNameGap
 ```bash
 flutter pub get             # 若本机镜像源受限，改用 flutter pub get --offline
 flutter analyze             # 期望：No issues found!
-flutter test                # 当前 99 项测试：算法、布局、双轴、数据标签、symbol、zIndex、交互
+flutter test                # 当前 102 项测试：算法、布局、双轴、数据标签、symbol、zIndex、交互
 
 cd example
 flutter pub get
@@ -695,6 +696,7 @@ fl_device_charts/
 │       ├── core/nice_ticks.dart              # 漂亮刻度 + 数值格式化
 │       ├── core/scale.dart                   # BandScale / LinearScale 数学工具
 │       ├── render/chart_layout.dart          # computeChartLayout：共享绘图区 + 各 X/Y 轴布局 + 可见窗口
+│       ├── render/axis_transition.dart       # AxisTransition：Y 轴值域插值、刻度即时切换判定与交叉淡化状态
 │       ├── render/zoom_window.dart           # 内部：布局与 ChartView 共用的 dataZoom 归一化（不导出）
 │       ├── render/label_geometry.dart        # 内部：动画插值 / 标签几何 / 柱体矩形 / hideOverlap（不导出）
 │       ├── render/label_assembly.dart        # 内部：Canvas 文本与 Widget 标签共用的可见标签项装配（不导出）

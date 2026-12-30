@@ -2,7 +2,7 @@
 
 English | [简体中文](README.zh-CN.md)
 
-<img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="license" /> <img src="https://img.shields.io/badge/Flutter-%3E%3D3.27-02569B?logo=flutter" alt="flutter" /> <img src="https://img.shields.io/badge/version-0.2.0-5470C6" alt="version" />
+<img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="license" /> <img src="https://img.shields.io/badge/Flutter-%3E%3D3.27-02569B?logo=flutter" alt="flutter" /> <img src="https://img.shields.io/badge/version-0.3.0-5470C6" alt="version" />
 
 A lightweight, dependency-free chart package for Flutter with an ECharts-like declarative API, drawn purely on a `CustomPainter` Canvas.
 
@@ -12,7 +12,7 @@ A lightweight, dependency-free chart package for Flutter with an ECharts-like de
   <img src="doc/images/overview_dark.png" width="360" alt="fl_device_charts dark example" />
 </p>
 
-**What's in 0.3.0 (unreleased) on top of 0.2.0:**
+**What's new in 0.3.0:**
 
 - Line, bar and combination charts
 - **Dual Y axes (left / right) and dual X axes (bottom / top)**: every Y axis has its own ticks, range and `splitLine`; every X axis can have its own categories and band width; series bind to axes through `xAxisIndex` / `yAxisIndex`; a tap selects a single X axis, so only one axisPointer and one Tooltip group appear; dual Y axes keep their tick ranges fixed when legend toggles series (ECharts style), while a single Y axis rescales from its visible series
@@ -50,7 +50,7 @@ dependencies:
   fl_device_charts:
     git:
       url: https://github.com/fontyuan/fl_device_charts.git
-      ref: main # a tag or commit also works, e.g. v0.2.0
+      ref: main # a tag or commit also works, e.g. v0.3.0
 ```
 
 ### Option 2: Local path dependency (parallel development on one machine)
@@ -136,7 +136,7 @@ Notes:
 
 - `dataZoom.showSlider = false` only hides the slider; you can still **drag the plot** to pan.
 - With two X axes, both category axes remain independent in width/position, but a tap activates **only one** X axis: the axis of the series you tapped, or the axis with the nearest category center when no series is hit. The Tooltip card therefore normally contains a single group (the active axis's category and matching series rows). Tapping the other axis's series switches both the axisPointer and the Tooltip to that axis.
-- Hiding or restoring a series through the legend immediately recomputes both Y axes' ticks and tick labels from the remaining visible series (and repositions Canvas/Widget data labels). If every series bound to an axis is hidden, that axis falls back to the full range of all its bound series (an axis with no bound series keeps `0..1`).
+- When a series is hidden or restored through the legend on a single Y axis, the axis range is recomputed from the remaining visible series with the adaptive transition described under [Animation notes](#chartview) (Canvas/Widget data labels follow the new layout). If every series bound to that axis is hidden, that axis falls back to the full range of all its bound series; an axis with no bound series, or whose visible series contain no finite values, keeps `0..1`. With two Y axes, both axes keep the ticks computed from all their bound series (matching ECharts), and legend toggles only affect series visibility.
 - When `tooltip.show = false` gestures stop responding; re-enabling does not restore the previous selection.
 
 ---
@@ -448,6 +448,7 @@ Animation notes:
 - **Legend toggle**: bars stretch from the zero baseline and fade; lines / areas / symbols fade (both use `legendAnimationDuration` with easeOutCubic). Dual-Y-axis charts keep their Y ticks fixed, so there is no axis transition. For a **single Y axis**, when visibility changes its range:
   - **Small range change (≤ 30%)**: data positions and the axis range interpolate over **2× `legendAnimationDuration`** with **easeInOutCubic** (gentle start/end), while old and new tick labels/gridlines crossfade through the interpolated mapping; transitional tick labels are clamped to the plot's vertical range so an entering minimum tick (for example 100→50) fades in at the plot bottom instead of sliding under the X-axis labels;
   - **Large range change (> 30%, e.g. 600→120)**: tick labels and gridlines switch immediately to their **final fixed positions** (no slide, no crossfade ghosting); only series, bars and data labels smoothly glide to the new scale over 2× `legendAnimationDuration`.
+  - **Consecutive toggles**: if the legend is toggled again while an axis transition is still running, the new transition starts from the currently rendered interpolated layout, so ticks and series continue smoothly without jumping back to the previous target.
   - `legendAnimationDuration: Duration.zero` applies the new range immediately.
 - **Repaint model**: pure Canvas graphics and Canvas text labels are animated by `AnimationController` driving `CustomPainter` repaint (`repaint` Listenable) without rebuilding the Widget tree. When Widget data labels are configured (`label.show == true && label.builder != null`), the internal `WidgetLabelLayer` listens to the same `repaint` Listenable and rebuilds / repositions labels on every animation tick (values stay final). The layer's mount condition is this structural check only and ignores visibility factors, so labels reappear after a legend hide/show cycle.
 
@@ -605,7 +606,7 @@ DataZoomOption, ChartDataZoomSliderBuilder, ChartDataZoomSliderData
 // Widgets and painting
 ChartView, ChartLegendIcon, LegendIconPainter, ChartPainter, ChartLayout,
 XAxisLayout, YAxisLayout, computeChartLayout, validateChartOption,
-YAxisLabelLayout, XAxisLabelLayout
+YAxisLabelLayout, XAxisLabelLayout, AxisTransition
 
 // Algorithms, constants and utilities
 ValueAxisTicks, buildValueAxisTicks, formatAxisNumber, BandScale, LinearScale,
@@ -629,7 +630,7 @@ Every public class and field has Chinese dartdoc comments visible on hover in yo
 - The entry animation grows values from 0; it is not a left-to-right line tracing animation.
 - dataZoom only **pans** the window; pinch zoom / dragging window handles to resize are not supported (the window is defined by `start` / `end`); Y ranges do not recompute with the window; all X axes share one window ratio.
 - X axis labels are thinned automatically but never truncated with an ellipsis (long labels are clamped inside the canvas).
-- Custom Tooltip anchor is (category center X of the first emitted group's X axis, vertical center of the plot), not the finger Y coordinate. In the default `tapOutside` mode the Tooltip card absorbs taps on itself and a pointer-down outside it dismisses the Tooltip.
+- Custom Tooltip anchor is (category center X of the first emitted group's X axis, vertical center of the plot), not the finger Y coordinate. In both dismiss modes the Tooltip card absorbs taps on itself; in the default `tapOutside` mode a pointer-down outside it dismisses the Tooltip.
 - Data labels are off by default; default text is the raw value string; `hideOverlap` defaults to off and handles Canvas plain-text labels only; there is no pixel-measured Widget label overlap hiding.
 - **Widget label limits**: always rendered above all Canvas content (including higher-`zIndex` shapes and text) and never occluded by them; do not participate in `hideOverlap`; not interactive; rebuilt and repositioned on every animation tick; `builder` may be called many times and must be idempotent.
 - Line symbols support only the four built-in shapes `circle` / `square` / `triangle` / `diamond`; the legend `iconBuilder` is for custom legend icons only and is not reused for data points.
@@ -662,7 +663,7 @@ Every public class and field has Chinese dartdoc comments visible on hover in yo
 ```bash
 flutter pub get             # use flutter pub get --offline if your mirror is restricted
 flutter analyze             # expected: No issues found!
-flutter test                # currently 99 tests: algorithms, layout, dual axes, labels, symbols, zIndex, interaction
+flutter test                # currently 102 tests: algorithms, layout, dual axes, labels, symbols, zIndex, interaction
 
 cd example
 flutter pub get
@@ -695,6 +696,7 @@ fl_device_charts/
 │       ├── core/nice_ticks.dart              # nice ticks + number formatting
 │       ├── core/scale.dart                   # BandScale / LinearScale utilities
 │       ├── render/chart_layout.dart          # computeChartLayout: shared plotRect + per-axis X/Y layouts and windows
+│       ├── render/axis_transition.dart       # AxisTransition: Y-axis range interpolation, instant-switch detection and crossfade state
 │       ├── render/zoom_window.dart           # internal: shared dataZoom normalization used by layout and ChartView (not exported)
 │       ├── render/label_geometry.dart        # internal: animation interpolation / label geometry / bar rect / hideOverlap (not exported)
 │       ├── render/label_assembly.dart        # internal: shared visible-label item assembly for Canvas text and Widget labels (not exported)
