@@ -39,9 +39,9 @@ void main() {
         includeZero: true,
       );
       expect(ticks.min, 0);
-      expect(ticks.max, 200);
+      expect(ticks.max, 250);
       expect(ticks.interval, 50);
-      expect(ticks.values, <double>[0, 50, 100, 150, 200]);
+      expect(ticks.values, <double>[0, 50, 100, 150, 200, 250]);
     });
 
     test('falls back to 0..1 when all values are zero', () {
@@ -132,7 +132,7 @@ void main() {
       expect(ticks.values, <double>[50, 100, 150, 200, 250]);
     });
 
-    test('explicit bounds and includeZero axes do not gain extra headroom', () {
+    test('explicit bounds do not gain headroom while zero-inclusive auto axes keep a zero floor and top headroom', () {
       final ValueAxisTicks explicit = buildValueAxisTicks(
         data: <double>[100, 180],
         min: 100,
@@ -147,7 +147,20 @@ void main() {
         includeZero: true,
       );
       expect(zeroBaseline.min, 0);
-      expect(zeroBaseline.max, 200);
+      expect(zeroBaseline.max, 250);
+      expect(zeroBaseline.values, <double>[0, 50, 100, 150, 200, 250]);
+    });
+
+    test('adds top headroom to combo axes so symbols and labels stay inside the plot', () {
+      final ValueAxisTicks ticks = buildValueAxisTicks(
+        data: <double>[80, 110, 100, 130, 150, 120, 120, 150, 140, 180, 200, 170],
+        splitNumber: 5,
+        includeZero: true,
+      );
+      expect(ticks.min, 0);
+      expect(ticks.max, 250);
+      expect(ticks.interval, 50);
+      expect(ticks.values, <double>[0, 50, 100, 150, 200, 250]);
     });
 
     test('handles empty data', () {
