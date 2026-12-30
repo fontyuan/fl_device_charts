@@ -120,11 +120,11 @@ void main() {
     expect(canvas.count(#drawPath), 1);
   });
 
-  testWidgets('square symbolShape draws one square per symbol without changing the legend',
+  testWidgets('square symbolShape draws one square per symbol and the legend follows it by default',
       (WidgetTester tester) async {
     await _pump(tester, _lineOption(symbolShape: LegendIconShape.square));
     final ChartPainter painter = _painterOf(tester);
-    expect(tester.widgetList<ChartLegendIcon>(find.byType(ChartLegendIcon)).single.shape, LegendIconShape.circle);
+    expect(tester.widgetList<ChartLegendIcon>(find.byType(ChartLegendIcon)).single.shape, LegendIconShape.square);
     final _RecordingCanvas canvas = _paint(painter);
     expect(canvas.count(#drawCircle), 0);
     expect(canvas.count(#drawPath), 1); // 仅折线路径
@@ -135,6 +135,54 @@ void main() {
       expect(rects[i].center.dx, closeTo(points[i].dx, 1e-6));
       expect(rects[i].center.dy, closeTo(points[i].dy, 1e-6));
     }
+  });
+
+  testWidgets('explicit legend shapes override the symbolShape default', (WidgetTester tester) async {
+    await _pump(
+      tester,
+      _lineOption(
+        symbolShape: LegendIconShape.square,
+        legend: const LegendOption(iconShape: LegendIconShape.triangle),
+      ),
+    );
+    expect(tester.widgetList<ChartLegendIcon>(find.byType(ChartLegendIcon)).single.shape, LegendIconShape.triangle);
+
+    await _pump(
+      tester,
+      _lineOption(
+        symbolShape: LegendIconShape.square,
+        legend: const LegendOption(iconShape: LegendIconShape.triangle),
+        legendIconShape: LegendIconShape.diamond,
+      ),
+    );
+    expect(tester.widgetList<ChartLegendIcon>(find.byType(ChartLegendIcon)).single.shape, LegendIconShape.diamond);
+  });
+
+  testWidgets('axis pointer highlight follows the line symbolShape and size', (WidgetTester tester) async {
+    await _pump(tester, _lineOption(symbolShape: LegendIconShape.square, symbolSize: 10));
+    final ChartPainter painter = _painterOf(tester);
+    final Offset origin = tester.getTopLeft(_canvasFinder);
+    await tester.tapAt(origin + _expectedPoints(painter)[1]);
+    await tester.pump();
+
+    final ChartPainter after = _painterOf(tester);
+    expect(after.activeIndices, <int?>[1]);
+    final _RecordingCanvas canvas = _paint(after);
+    // 3 个原始方形数据点（10）加上高亮外圈（15）与内点（12）；不画圆。
+    expect(canvas.count(#drawCircle), 0);
+    expect(_symbolRectsOfSize(canvas, 10).length, 3);
+    expect(_symbolRectsOfSize(canvas, 15).length, 1);
+    expect(_symbolRectsOfSize(canvas, 12).length, 1);
+
+    await _pump(tester, _lineOption(symbolShape: LegendIconShape.diamond, symbolSize: 10));
+    final ChartPainter diamondPainter = _painterOf(tester);
+    await tester.tapAt(origin + _expectedPoints(diamondPainter)[1]);
+    await tester.pump();
+    final _RecordingCanvas diamondCanvas = _paint(_painterOf(tester));
+    expect(diamondCanvas.count(#drawCircle), 0);
+    expect(_symbolPathsOfSize(diamondCanvas, 10).length, 3);
+    expect(_symbolPathsOfSize(diamondCanvas, 15).length, 1);
+    expect(_symbolPathsOfSize(diamondCanvas, 12).length, 1);
   });
 
   testWidgets('triangle and diamond symbolShape use filled paths within the symbol square',

@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:fl_device_charts/src/model/chart_option.dart';
+import 'package:fl_device_charts/src/render/axis_transition.dart';
 import 'package:fl_device_charts/src/render/chart_layout.dart';
 import 'package:fl_device_charts/src/render/label_assembly.dart';
 import 'package:fl_device_charts/src/render/label_geometry.dart';
@@ -35,6 +36,7 @@ class ChartPainter extends CustomPainter {
     this.animation,
     this.fromData = const <List<num?>>[],
     this.visibility,
+    this.axisTransition,
     super.repaint,
   });
 
@@ -78,6 +80,9 @@ class ChartPainter extends CustomPainter {
   /// 每个系列的显隐动画进度（0..1）；为 null 时全部视为 1。
   final List<double>? visibility;
 
+  /// 图例显隐动画期间的 Y 轴刻度过渡配置；为 null、已完成或两端轴数不一致时按目标布局绘制。
+  final AxisTransition? axisTransition;
+
   double get _progress => animation?.value ?? 1.0;
 
   double _factor(int seriesIndex) => LabelGeometry.visibilityFactor(visibility: visibility, seriesIndex: seriesIndex);
@@ -108,30 +113,72 @@ class ChartPainter extends CustomPainter {
     if (!layout.isDrawable) {
       return;
     }
-    _paintGrid(canvas);
+    final AxisTransition? transition = axisTransition?.isActive == true ? axisTransition : null;
+    final Map<int, List<AxisTickLayer>>? tickLayers = transition?.visualLayers;
+    _paintGrid(canvas, tickLayers);
     _paintSeries(canvas);
-    _paintYAxisLabels(canvas);
+    _paintYAxisLabels(canvas, tickLayers);
     _paintXAxisLabels(canvas);
     _paintAxisNames(canvas);
     _paintCrosshair(canvas);
   }
 
-  void _paintGrid(Canvas canvas) {
-    final Paint paint = Paint()
-      ..color = gridColor
-      ..strokeWidth = 1
-      ..style = PaintingStyle.stroke;
-    for (final YAxisLayout axis in layout.yAxes) {
-      if (!axis.showSplitLine) {
-        continue;
+  Color _withOpacity(Color color, double opacity) {
+    if (opacity >= 1) {
+      return color;
+    }
+    return color.withValues(alpha: color.a * opacity.clamp(0.0, 1.0));
+  }
+
+  void _paintGrid(Canvas canvas, Map<int, List<AxisTickLayer>>? tickLayers) {
+    if (tickLayers == null) {
+      for (final YAxisLayout axis in layout.yAxes) {
+        if (!axis.showSplitLine) {
+          continue;
+        }
+        _drawGridLines(canvas, axis, axis.labels, layout.plotRect, gridColor);
       }
-      for (final YAxisLabelLayout label in axis.labels) {
-        canvas.drawLine(
-          Offset(layout.plotRect.left, label.y),
-          Offset(layout.plotRect.right, label.y),
-          paint,
+      return;
+    }
+    for (int i = 0; i < layout.yAxes.length; i++) {
+      final List<AxisTickLayer> layers = tickLayers[i] ?? const <AxisTickLayer>[];
+      for (final AxisTickLayer layer in layers) {
+        final YAxisLayout layerAxis = layer.layout.yAxes[i];
+        if (!layerAxis.showSplitLine) {
+          continue;
+        }
+        _drawGridLines(
+          canvas,
+          layerAxis,
+          layer.labels,
+          layer.layout.plotRect,
+          _withOpacity(gridColor, layer.opacity),
         );
       }
+    }
+  }
+
+  /// 按给定轴映射与透明度绘制一组水平网格线（每组只构造一次 Paint）。
+  void _drawGridLines(
+    Canvas canvas,
+    YAxisLayout axis,
+    List<YAxisLabelLayout> labels,
+    Rect plotRect,
+    Color color,
+  ) {
+    if (color.a <= 0.001) {
+      return;
+    }
+    final Paint paint = Paint()
+      ..color = color
+      ..strokeWidth = 1
+      ..style = PaintingStyle.stroke;
+    for (final YAxisLabelLayout label in labels) {
+      final double y = axis.yOf(label.value);
+      if (y < plotRect.top - 0.5 || y > plotRect.bottom + 0.5) {
+        continue;
+      }
+      canvas.drawLine(Offset(plotRect.left, y), Offset(plotRect.right, y), paint);
     }
   }
 
@@ -429,19 +476,45 @@ class ChartPainter extends CustomPainter {
     }
   }
 
-  void _paintYAxisLabels(Canvas canvas) {
-    for (final YAxisLayout axis in layout.yAxes) {
-      final bool onLeft = axis.position == YAxisPosition.left;
-      for (final YAxisLabelLayout label in axis.labels) {
-        final TextPainter painter = _layoutText(label.text);
-        final double dx = onLeft
-            ? layout.plotRect.left - chartYLabelGap - painter.width
-            : layout.plotRect.right + chartYLabelGap;
-        final double maxDy = math.max(0.0, layout.size.height - painter.height);
-        final double dy = (label.y - painter.height / 2).clamp(0.0, maxDy).toDouble();
-        painter.paint(canvas, Offset(math.max(0.0, dx), dy));
-        painter.dispose();
+  void _paintYAxisLabels(Canvas canvas, Map<int, List<AxisTickLayer>>? tickLayers) {
+    if (tickLayers == null) {
+      for (int i = 0; i < layout.yAxes.length; i++) {
+        _paintYAxisLabelsFor(canvas, layout, i, layout.yAxes[i].labels, 1);
       }
+      return;
+    }
+    for (int i = 0; i < layout.yAxes.length; i++) {
+      final List<AxisTickLayer> layers = tickLayers[i] ?? const <AxisTickLayer>[];
+      for (final AxisTickLayer layer in layers) {
+        _paintYAxisLabelsFor(canvas, layer.layout, i, layer.labels, layer.opacity);
+      }
+    }
+  }
+
+  void _paintYAxisLabelsFor(
+    Canvas canvas,
+    ChartLayout current,
+    int axisIndex,
+    List<YAxisLabelLayout> labels,
+    double opacity,
+  ) {
+    if (opacity <= 0.001) {
+      return;
+    }
+    final YAxisLayout axis = current.yAxes[axisIndex];
+    final bool onLeft = axis.position == YAxisPosition.left;
+    for (final YAxisLabelLayout label in labels) {
+      final TextPainter painter = _layoutText(label.text, opacity: opacity);
+      final double dx = onLeft
+          ? current.plotRect.left - chartYLabelGap - painter.width
+          : current.plotRect.right + chartYLabelGap;
+      final double maxDy = math.max(0.0, current.size.height - painter.height);
+      // 过渡期间旧/新刻度值可能暂时超出插值值域：把标签中心钳制在绘图区上下边界内，
+      // 让减小中的最小值在底部原位淡入，而不是掉到 X 轴标签区域里“消失”。
+      final double centerY = axis.yOf(label.value).clamp(current.plotRect.top, current.plotRect.bottom).toDouble();
+      final double dy = (centerY - painter.height / 2).clamp(0.0, maxDy).toDouble();
+      painter.paint(canvas, Offset(math.max(0.0, dx), dy));
+      painter.dispose();
     }
   }
 
@@ -530,14 +603,32 @@ class ChartPainter extends CustomPainter {
         continue;
       }
       final Offset center = Offset(xAxis.xOf(index), pointY);
-      canvas.drawCircle(center, 5.5, Paint()..color = surfaceColor);
-      canvas.drawCircle(center, 4, Paint()..color = option.colorOf(i));
+      // 高亮点沿用折线自己的 symbol 形状与尺寸（按默认比例略放大），保证圆/方/三角/菱形一致。
+      final LegendIconShape shape = series.symbolShape ?? LegendIconShape.circle;
+      final double size = math.max(0.0, series.symbolSize);
+      paintShapeInRect(
+        canvas,
+        Rect.fromCenter(center: center, width: size + 5, height: size + 5),
+        shape,
+        Paint()..color = surfaceColor,
+      );
+      paintShapeInRect(
+        canvas,
+        Rect.fromCenter(center: center, width: size + 2, height: size + 2),
+        shape,
+        Paint()..color = option.colorOf(i),
+      );
     }
   }
 
-  TextPainter _layoutText(String text) {
+  TextPainter _layoutText(String text, {double opacity = 1}) {
+    TextStyle style = labelStyle;
+    final Color? color = labelStyle.color;
+    if (opacity < 1 && color != null) {
+      style = labelStyle.copyWith(color: color.withValues(alpha: color.a * opacity.clamp(0.0, 1.0)));
+    }
     return TextPainter(
-      text: TextSpan(text: text, style: labelStyle),
+      text: TextSpan(text: text, style: style),
       textDirection: textDirection,
       textScaler: textScaler,
       maxLines: 1,
@@ -559,7 +650,8 @@ class ChartPainter extends CustomPainter {
         oldDelegate.textDirection != textDirection ||
         oldDelegate.animation != animation ||
         !identical(oldDelegate.fromData, fromData) ||
-        !identical(oldDelegate.visibility, visibility);
+        !identical(oldDelegate.visibility, visibility) ||
+        oldDelegate.axisTransition != axisTransition;
   }
 }
 

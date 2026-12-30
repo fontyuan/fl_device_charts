@@ -25,6 +25,7 @@ void main() {
       final ValueAxisTicks ticks = buildValueAxisTicks(
         data: <double>[820, 932, 901, 934, 1290, 1330, 1320],
         splitNumber: 5,
+        includeZero: false,
       );
       expect(ticks.min, 800);
       expect(ticks.max, 1400);
@@ -39,9 +40,9 @@ void main() {
         includeZero: true,
       );
       expect(ticks.min, 0);
-      expect(ticks.max, 200);
+      expect(ticks.max, 250);
       expect(ticks.interval, 50);
-      expect(ticks.values, <double>[0, 50, 100, 150, 200]);
+      expect(ticks.values, <double>[0, 50, 100, 150, 200, 250]);
     });
 
     test('falls back to 0..1 when all values are zero', () {
@@ -56,7 +57,7 @@ void main() {
     });
 
     test('pads range when all values are equal', () {
-      final ValueAxisTicks ticks = buildValueAxisTicks(data: <double>[100], splitNumber: 5);
+      final ValueAxisTicks ticks = buildValueAxisTicks(data: <double>[100], splitNumber: 5, includeZero: false);
       expect(ticks.min, 40);
       expect(ticks.max, 160);
       expect(ticks.interval, 20);
@@ -82,10 +83,96 @@ void main() {
         data: <double>[-35, -5],
         splitNumber: 5,
       );
-      expect(ticks.min, -35);
-      expect(ticks.max, -5);
-      expect(ticks.interval, 5);
-      expect(ticks.values, <double>[-35, -30, -25, -20, -15, -10, -5]);
+      expect(ticks.min, -40);
+      expect(ticks.max, 0);
+      expect(ticks.interval, 10);
+      expect(ticks.values, <double>[-40, -30, -20, -10, 0]);
+    });
+
+    test('leaves headroom when auto line bounds land exactly on data extremes', () {
+      final ValueAxisTicks ticks = buildValueAxisTicks(
+        data: <double>[100, 130, 150, 120, 180, 160],
+        splitNumber: 5,
+      );
+      expect(ticks.min, 0);
+      expect(ticks.max, 200);
+      expect(ticks.interval, 50);
+      expect(ticks.values, <double>[0, 50, 100, 150, 200]);
+    });
+
+    test('keeps a stable tick interval when a hidden series leaves a narrower range', () {
+      final ValueAxisTicks ticks = buildValueAxisTicks(
+        data: <double>[120, 150, 110, 170, 140, 180],
+        splitNumber: 5,
+      );
+      expect(ticks.min, 0);
+      expect(ticks.max, 200);
+      expect(ticks.interval, 50);
+      expect(ticks.values, <double>[0, 50, 100, 150, 200]);
+    });
+
+    test('chooses a nice interval close to the requested tick count', () {
+      final ValueAxisTicks percent = buildValueAxisTicks(
+        data: <double>[12.5, 14.0, 13.2, 15.1, 14.8, 16.0, 15.5, 14.2],
+        splitNumber: 5,
+        includeZero: false,
+      );
+      expect(percent.interval, 1);
+      expect(percent.min, 12);
+      expect(percent.max, 17);
+      expect(percent.values, <double>[12, 13, 14, 15, 16, 17]);
+    });
+
+    test('prefers 1 / 2 / 5 steps over 2.5 steps when series are hidden', () {
+      final ValueAxisTicks ticks = buildValueAxisTicks(
+        data: <double>[60, 70, 65, 80, 75, 90, 110, 130, 120, 150, 140, 160, 170, 180, 175, 200, 190, 210],
+        splitNumber: 5,
+      );
+      expect(ticks.interval, 50);
+      expect(ticks.min, 0);
+      expect(ticks.max, 250);
+      expect(ticks.values, <double>[0, 50, 100, 150, 200, 250]);
+    });
+
+    test('defaults to zero minimum for positive data', () {
+      final ValueAxisTicks ticks = buildValueAxisTicks(
+        data: <double>[100, 150, 200],
+        splitNumber: 5,
+      );
+      expect(ticks.min, 0);
+      expect(ticks.interval, 50);
+      expect(ticks.values.first, 0);
+    });
+
+    test('explicit bounds do not gain headroom while zero-inclusive auto axes keep a zero floor and top headroom', () {
+      final ValueAxisTicks explicit = buildValueAxisTicks(
+        data: <double>[100, 180],
+        min: 100,
+        max: 180,
+        splitNumber: 5,
+      );
+      expect(explicit.min, 100);
+      expect(explicit.max, 180);
+      final ValueAxisTicks zeroBaseline = buildValueAxisTicks(
+        data: <double>[100, 200],
+        splitNumber: 5,
+        includeZero: true,
+      );
+      expect(zeroBaseline.min, 0);
+      expect(zeroBaseline.max, 250);
+      expect(zeroBaseline.values, <double>[0, 50, 100, 150, 200, 250]);
+    });
+
+    test('adds top headroom to combo axes so symbols and labels stay inside the plot', () {
+      final ValueAxisTicks ticks = buildValueAxisTicks(
+        data: <double>[80, 110, 100, 130, 150, 120, 120, 150, 140, 180, 200, 170],
+        splitNumber: 5,
+        includeZero: true,
+      );
+      expect(ticks.min, 0);
+      expect(ticks.max, 250);
+      expect(ticks.interval, 50);
+      expect(ticks.values, <double>[0, 50, 100, 150, 200, 250]);
     });
 
     test('handles empty data', () {

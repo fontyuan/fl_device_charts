@@ -331,7 +331,7 @@ class LegendOption {
   const LegendOption({
     this.show = true,
     this.spacing = 16,
-    this.iconShape = LegendIconShape.circle,
+    this.iconShape,
     this.iconSize = 10,
     this.iconBuilder,
   });
@@ -342,8 +342,9 @@ class LegendOption {
   /// 图例项之间的水平间距。
   final double spacing;
 
-  /// 图例图形类型；系列可用 [SeriesOption.legendIconShape] 单独覆盖。
-  final LegendIconShape iconShape;
+  /// 全局图例图形类型；为 null 时默认跟随系列的 symbol（折线用 [LineSeriesOption.symbolShape]，
+  /// 未设置或柱状等无 symbol 的系列用圆形）。系列可用 [SeriesOption.legendIconShape] 单独覆盖。
+  final LegendIconShape? iconShape;
 
   /// 图例图形边长。
   final double iconSize;
@@ -352,15 +353,31 @@ class LegendOption {
   final ChartLegendIconBuilder? iconBuilder;
 }
 
+/// Tooltip 命中后的保持 / 关闭方式。
+enum TooltipDismissMode {
+  /// 一直展示：命中后保持显示，直到再次点击绘图区更新命中或 [TooltipOption.show] 关闭。
+  alwaysShow,
+
+  /// 点击 Tooltip 卡片之外的任意位置时隐藏（同时清除十字线与高亮点）。
+  tapOutside,
+}
+
 /// 交互提示配置。
 class TooltipOption {
-  const TooltipOption({this.show = true, this.builder});
+  const TooltipOption({
+    this.show = true,
+    this.builder,
+    this.dismissMode = TooltipDismissMode.tapOutside,
+  });
 
   /// 是否启用命中高亮、十字线与 Tooltip；关闭后手势不再响应。
   final bool show;
 
   /// 自定义 Tooltip 内容；为 null 时使用内置卡片样式。
   final ChartTooltipBuilder? builder;
+
+  /// Tooltip 命中后的关闭行为；默认 [TooltipDismissMode.tapOutside]（点击卡片外隐藏）。
+  final TooltipDismissMode dismissMode;
 }
 
 /// Tooltip 命中数据：由组件在点击/拖动命中后生成，供 [ChartTooltipBuilder] 自行绘制。
@@ -449,7 +466,8 @@ sealed class SeriesOption {
   /// 系列颜色，默认取 [kDefaultSeriesColors] 调色板。
   final Color? color;
 
-  /// 单独覆盖该系列在图例中的图形类型。
+  /// 单独覆盖该系列在图例中的图形类型；未设置时跟随全局 [LegendOption.iconShape]，
+  /// 全局也为 null 时折线跟随 [LineSeriesOption.symbolShape]，无 symbol 的系列用圆形。
   final LegendIconShape? legendIconShape;
 
   /// 单独覆盖该系列在图例中的自定义图形。
@@ -501,7 +519,8 @@ final class LineSeriesOption extends SeriesOption {
   /// 数据点直径。
   final double symbolSize;
 
-  /// 数据点形状；为 null 时恒为圆，不读取图例的 iconShape（与图例各自独立覆盖）。
+  /// 数据点形状；为 null 时画圆。未显式设置图例形状或全局 `LegendOption.iconShape` 时，
+  /// 图例默认跟随该形状。
   final LegendIconShape? symbolShape;
 
   /// 是否在折线下方绘制面积填充。
@@ -521,12 +540,12 @@ final class BarSeriesOption extends SeriesOption {
     super.zIndex,
     super.label,
     this.barWidth,
-    this.barRadius = 4,
+    this.barRadius = 0,
   });
 
   /// 单根柱子的宽度；为 null 时按类目带宽与柱状系列数量自动计算。
   final double? barWidth;
 
-  /// 柱子圆角半径（正值圆顶部，负值圆底部）。
+  /// 柱子圆角半径，默认 0（直角）；正值圆顶部，负值圆底部。
   final double barRadius;
 }

@@ -3,9 +3,11 @@ import 'dart:math' as math;
 import 'package:fl_device_charts/src/core/nice_ticks.dart';
 import 'package:fl_device_charts/src/model/chart_option.dart';
 import 'package:fl_device_charts/src/model/chart_validation.dart';
+import 'package:fl_device_charts/src/render/axis_transition.dart';
 import 'package:fl_device_charts/src/render/chart_layout.dart';
 import 'package:fl_device_charts/src/render/chart_painter.dart';
 import 'package:fl_device_charts/src/render/label_assembly.dart';
+import 'package:fl_device_charts/src/render/label_geometry.dart';
 import 'package:fl_device_charts/src/render/legend_icon.dart';
 import 'package:fl_device_charts/src/render/series_order.dart';
 import 'package:fl_device_charts/src/render/zoom_window.dart';
@@ -47,6 +49,9 @@ class ChartView extends StatefulWidget {
   final Duration animationDuration;
 
   /// 图例切换系列显隐的动画时长；设为 [Duration.zero] 可关闭。
+  /// 双 Y 轴时图例显隐不改变刻度范围；单 Y 轴且范围变化时，数据位置过渡使用该时长的 2 倍：
+  /// 范围变化 ≤ 30% 时值域/刻度平滑插值并交叉淡化；变化 > 30% 时刻度与网格直接切到最终位置，
+  /// 仅系列与数据标签平滑移动，避免大跨度刻度（如 600→120）滑动或重影。
   final Duration legendAnimationDuration;
 
   /// 无数据时的占位构建器，默认显示“暂无数据”。
@@ -59,6 +64,7 @@ class ChartView extends StatefulWidget {
 class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
   late final AnimationController _dataController;
   late final AnimationController _visibilityController;
+  late final AnimationController _axisController;
   late final Animation<double> _dataProgress;
   late final Listenable _repaint;
 
@@ -77,12 +83,30 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
   double _zoomStart = 0;
   double _zoomEnd = 1;
 
+  /// 图例显隐动画期间用于 Y 轴刻度插值的起始隐藏集合；为 null 表示没有刻度过渡。
+  Set<int>? _axisTransitionFromHidden;
+
+  /// 连续切换图例时，用上一帧实际渲染的 layout 作为新过渡起点，避免跳回上一轮目标。
+  ChartLayout? _axisTransitionFromLayout;
+
+  /// 最近一帧实际渲染的 layout（含刻度插值结果），供连续图例切换续接使用。
+  ChartLayout? _lastVisualLayout;
+
+  /// 连续切换图例时承接的上一帧可见刻度层（含即时固定刻度与淡入淡出透明度）。
+  Map<int, List<AxisTickLayer>>? _axisTransitionVisualFrom;
+
+  /// 最近一帧实际渲染的 AxisTransition，用于中途切换时捕获其当前可见刻度层。
+  AxisTransition? _lastRenderedAxisTransition;
+
   @override
   void initState() {
     super.initState();
     _dataController = AnimationController(vsync: this, duration: widget.animationDuration);
     _visibilityController = AnimationController(vsync: this, duration: widget.legendAnimationDuration)
       ..value = 1;
+    _axisController = AnimationController(vsync: this, duration: _axisTransitionDuration)
+      ..value = 1
+      ..addStatusListener(_handleAxisTransitionStatus);
     _dataProgress = _dataController.drive(CurveTween(curve: Curves.easeOutCubic));
     _repaint = Listenable.merge(<Listenable>[_dataController, _visibilityController]);
     _visibilityController.addListener(_applyVisibility);
@@ -105,6 +129,9 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
     }
     if (_visibilityController.duration != widget.legendAnimationDuration) {
       _visibilityController.duration = widget.legendAnimationDuration;
+    }
+    if (_axisController.duration != _axisTransitionDuration) {
+      _axisController.duration = _axisTransitionDuration;
     }
 
     final ChartOption option = widget.option;
@@ -161,9 +188,16 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
   void dispose() {
     _visibilityController.removeListener(_applyVisibility);
     _visibilityController.dispose();
+    _axisController.removeStatusListener(_handleAxisTransitionStatus);
+    _axisController.dispose();
     _dataController.dispose();
     super.dispose();
   }
+
+  /// Y 轴刻度过渡时长：比图例显隐更慢（2 倍）且用 easeInOutCubic，
+  /// 避免 600→120 这类大范围变化在 250ms 内快速滑动。
+  Duration get _axisTransitionDuration =>
+      Duration(microseconds: widget.legendAnimationDuration.inMicroseconds * 2);
 
   void _runDataAnimation() {
     if (widget.animationDuration <= Duration.zero) {
@@ -180,6 +214,24 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
       final double to = i < _visibilityTo.length ? _visibilityTo[i] : _visibility[i];
       _visibility[i] = from + (to - from) * t;
     }
+  }
+
+  void _handleAxisTransitionStatus(AnimationStatus status) {
+    // forward(from: 0) 会先把 value 设为 0 并短暂报告 dismissed，不能把它当作动画结束。
+    if (status != AnimationStatus.completed) {
+      return;
+    }
+    if (_axisTransitionFromHidden == null &&
+        _axisTransitionFromLayout == null &&
+        _axisTransitionVisualFrom == null) {
+      return;
+    }
+    setState(() {
+      _axisTransitionFromHidden = null;
+      _axisTransitionFromLayout = null;
+      _axisTransitionVisualFrom = null;
+      _lastRenderedAxisTransition = null;
+    });
   }
 
   void _syncZoomFromOption(ChartOption option) {
@@ -248,14 +300,36 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
   }
 
   void _toggleSeries(int index) {
+    final Set<int> next = Set<int>.from(_hiddenSeries);
+    if (!next.remove(index)) {
+      next.add(index);
+    }
     setState(() {
-      final Set<int> next = Set<int>.from(_hiddenSeries);
-      if (!next.remove(index)) {
-        next.add(index);
+      if (widget.legendAnimationDuration > Duration.zero) {
+        if (_axisController.isAnimating && _lastVisualLayout != null) {
+          _axisTransitionFromLayout = _lastVisualLayout;
+          _axisTransitionVisualFrom = _lastRenderedAxisTransition?.captureVisualState();
+          _axisTransitionFromHidden = null;
+        } else {
+          _axisTransitionFromLayout = null;
+          _axisTransitionVisualFrom = null;
+          _axisTransitionFromHidden = _hiddenSeries;
+        }
+      } else {
+        _axisTransitionFromHidden = null;
+        _axisTransitionFromLayout = null;
+        _axisTransitionVisualFrom = null;
+        _lastRenderedAxisTransition = null;
       }
       _hiddenSeries = next;
-      _startVisibilityAnimation();
     });
+    _startVisibilityAnimation();
+    if (widget.legendAnimationDuration > Duration.zero) {
+      _axisController.duration = _axisTransitionDuration;
+      _axisController.forward(from: 0);
+    } else {
+      _axisController.value = 1;
+    }
   }
 
   void _startVisibilityAnimation() {
@@ -283,9 +357,11 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
     if (localPosition.dx < plot.left || localPosition.dx > plot.right) {
       return;
     }
-    final List<int?> next = <int?>[
-      for (final XAxisLayout axis in layout.xAxes) axis.indexAtX(localPosition.dx),
-    ];
+    final int? axisIndex = _pickAxisForPointer(localPosition, layout);
+    final List<int?> next = List<int?>.filled(layout.xAxes.length, null);
+    if (axisIndex != null) {
+      next[axisIndex] = layout.xAxes[axisIndex].indexAtX(localPosition.dx);
+    }
     bool changed = next.length != _activeIndices.length;
     if (!changed) {
       for (int i = 0; i < next.length; i++) {
@@ -300,6 +376,95 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
     }
     setState(() {
       _activeIndices = next;
+    });
+  }
+
+  /// 为指针位置选择唯一一条 X 轴：优先命中绘制顺序最上层的可见系列，
+  /// 未命中任何系列时退回到类目中心距离最近的轴。
+  int? _pickAxisForPointer(Offset localPosition, ChartLayout layout) {
+    final ChartOption option = widget.option;
+    final BarSlotLayout barLayout = computeBarSlotLayout(option);
+    final List<int> order = seriesDrawOrder(option);
+    for (int oi = order.length - 1; oi >= 0; oi--) {
+      final int seriesIndex = order[oi];
+      if (_hiddenSeries.contains(seriesIndex)) {
+        continue;
+      }
+      final double factor = LabelGeometry.visibilityFactor(
+        visibility: _visibility,
+        seriesIndex: seriesIndex,
+      );
+      if (factor <= labelVisibilityEpsilon) {
+        continue;
+      }
+      final SeriesOption series = option.series[seriesIndex];
+      final XAxisLayout xAxis = layout.xAxes[series.xAxisIndex];
+      final YAxisLayout yAxis = layout.yAxes[series.yAxisIndex];
+      final int? dataIndex = xAxis.indexAtX(localPosition.dx);
+      if (dataIndex == null || !xAxis.isVisible(dataIndex) || dataIndex >= series.data.length) {
+        continue;
+      }
+      final double? animated = LabelGeometry.animatedValue(
+        fromData: _fromData,
+        series: series,
+        seriesIndex: seriesIndex,
+        dataIndex: dataIndex,
+        progress: _dataProgress.value,
+      );
+      if (animated == null) {
+        continue;
+      }
+      if (series is BarSeriesOption) {
+        if (animated == 0) {
+          continue;
+        }
+        final Rect rect = LabelGeometry.barRect(
+          series: series,
+          dataIndex: dataIndex,
+          animatedValue: animated,
+          visibilityFactor: factor,
+          xAxis: xAxis,
+          yAxis: yAxis,
+          slot: barLayout.slots[seriesIndex],
+          slotCount: barLayout.counts[series.xAxisIndex] ?? 1,
+          plotRect: layout.plotRect,
+        );
+        if (rect.width > 0 && rect.height > 0 && rect.inflate(2).contains(localPosition)) {
+          return series.xAxisIndex;
+        }
+      } else if (series is LineSeriesOption) {
+        final Offset point = Offset(xAxis.xOf(dataIndex), yAxis.yOf(animated));
+        final double hitRadius = math.max(series.symbolSize + 6, 14);
+        if (point.dy >= layout.plotRect.top - hitRadius &&
+            point.dy <= layout.plotRect.bottom + hitRadius &&
+            (localPosition - point).distance <= hitRadius) {
+          return series.xAxisIndex;
+        }
+      }
+    }
+    int? bestAxis;
+    double bestDistance = double.infinity;
+    for (int axisIndex = 0; axisIndex < layout.xAxes.length; axisIndex++) {
+      final XAxisLayout axis = layout.xAxes[axisIndex];
+      final int? index = axis.indexAtX(localPosition.dx);
+      if (index == null) {
+        continue;
+      }
+      final double distance = (axis.xOf(index) - localPosition.dx).abs();
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        bestAxis = axisIndex;
+      }
+    }
+    return bestAxis;
+  }
+
+  void _hideTooltip() {
+    if (!_activeIndices.any((int? index) => index != null)) {
+      return;
+    }
+    setState(() {
+      _activeIndices = List<int?>.filled(_activeIndices.length, null);
     });
   }
 
@@ -382,7 +547,7 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
                   constraints.maxWidth.isFinite ? constraints.maxWidth : 0,
                   constraints.maxHeight.isFinite ? constraints.maxHeight : 0,
                 );
-                final ChartLayout layout = computeChartLayout(
+                final ChartLayout targetLayout = computeChartLayout(
                   size: size,
                   option: option,
                   labelStyle: labelStyle,
@@ -390,70 +555,107 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
                   textDirection: textDirection,
                   zoomStart: _zoomStart,
                   zoomEnd: _zoomEnd,
+                  hiddenSeries: _hiddenSeries,
                 );
-                final List<int?> activeIndices =
-                    option.tooltip.show ? _activeIndices : const <int?>[];
-                final ChartTooltipData? tooltipData = option.tooltip.show && layout.isDrawable
-                    ? _buildTooltipData(option, layout)
+                final ChartLayout? fromLayoutOverride = _axisTransitionFromLayout;
+                final Set<int>? fromHidden = _axisTransitionFromHidden;
+                final ChartLayout? rawFromLayout = fromLayoutOverride ??
+                    (fromHidden == null
+                        ? null
+                        : computeChartLayout(
+                            size: size,
+                            option: option,
+                            labelStyle: labelStyle,
+                            textScaler: textScaler,
+                            textDirection: textDirection,
+                            zoomStart: _zoomStart,
+                            zoomEnd: _zoomEnd,
+                            hiddenSeries: fromHidden,
+                          ));
+                final ChartLayout? fromLayout = rawFromLayout != null &&
+                        AxisTransition.hasDifferentYAxisRanges(rawFromLayout, targetLayout)
+                    ? rawFromLayout
                     : null;
-                final double span = _zoomEnd - _zoomStart;
-                final bool canPan = zoom != null && span < 1 - 1e-6;
-                return Stack(
-                  children: <Widget>[
-                    Positioned.fill(
-                      child: RepaintBoundary(
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTapDown: (TapDownDetails details) => _handlePointer(details.localPosition, layout),
-                          onHorizontalDragStart: canPan
-                              ? null
-                              : (DragStartDetails details) => _handlePointer(details.localPosition, layout),
-                          onHorizontalDragUpdate: canPan
-                              ? (DragUpdateDetails details) => _panZoomByPixels(details.delta.dx, layout)
-                              : (DragUpdateDetails details) => _handlePointer(details.localPosition, layout),
-                          onLongPressStart: (LongPressStartDetails details) =>
-                              _handlePointer(details.localPosition, layout),
-                          onLongPressMoveUpdate: (LongPressMoveUpdateDetails details) =>
-                              _handlePointer(details.localPosition, layout),
-                          child: CustomPaint(
-                            painter: ChartPainter(
-                              option: option,
-                              layout: layout,
-                              labelStyle: labelStyle,
-                              dataLabelBaseStyle: baseLabel,
-                              gridColor: option.gridColor ?? colorScheme.outlineVariant,
-                              crosshairColor: colorScheme.outline,
-                              surfaceColor: colorScheme.surface,
-                              textScaler: textScaler,
-                              textDirection: textDirection,
-                              activeIndices: activeIndices,
-                              hiddenSeries: _hiddenSeries,
-                              animation: _dataProgress,
-                              fromData: _fromData,
-                              visibility: _visibility,
-                              repaint: _repaint,
-                            ),
-                            child: const SizedBox.expand(),
-                          ),
-                        ),
-                      ),
-                    ),
-                    if (layout.isDrawable && hasWidgetLabels)
-                      Positioned.fromRect(
-                        rect: layout.plotRect,
-                        child: IgnorePointer(
-                          child: ClipRect(
-                            child: ListenableBuilder(
-                              listenable: _repaint,
-                              builder: (BuildContext context, Widget? child) =>
-                                  _buildWidgetLabelLayer(context, option, layout),
-                            ),
-                          ),
-                        ),
-                      ),
-                    if (tooltipData != null)
+                final Map<int, List<AxisTickLayer>>? visualFrom =
+                    fromLayout != null ? _axisTransitionVisualFrom : null;
+
+                Widget buildStack(double progress) {
+                  final double t = progress.clamp(0.0, 1.0).toDouble();
+                  final AxisTransition? axisTransition =
+                      fromLayout != null && t < 1
+                          ? AxisTransition(
+                              from: fromLayout,
+                              to: targetLayout,
+                              progress: t,
+                              visualFrom: visualFrom,
+                            )
+                          : null;
+                  final ChartLayout layout = axisTransition?.currentLayout ?? targetLayout;
+                  _lastVisualLayout = layout;
+                  _lastRenderedAxisTransition = axisTransition;
+                  final List<int?> activeIndices =
+                      option.tooltip.show ? _activeIndices : const <int?>[];
+                  final ChartTooltipData? tooltipData = option.tooltip.show && layout.isDrawable
+                      ? _buildTooltipData(option, layout)
+                      : null;
+                  final double span = _zoomEnd - _zoomStart;
+                  final bool canPan = zoom != null && span < 1 - 1e-6;
+                  return Stack(
+                    children: <Widget>[
                       Positioned.fill(
-                        child: IgnorePointer(
+                        child: RepaintBoundary(
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTapDown: (TapDownDetails details) => _handlePointer(details.localPosition, layout),
+                            onHorizontalDragStart: canPan
+                                ? null
+                                : (DragStartDetails details) => _handlePointer(details.localPosition, layout),
+                            onHorizontalDragUpdate: canPan
+                                ? (DragUpdateDetails details) => _panZoomByPixels(details.delta.dx, layout)
+                                : (DragUpdateDetails details) => _handlePointer(details.localPosition, layout),
+                            onLongPressStart: (LongPressStartDetails details) =>
+                                _handlePointer(details.localPosition, layout),
+                            onLongPressMoveUpdate: (LongPressMoveUpdateDetails details) =>
+                                _handlePointer(details.localPosition, layout),
+                            child: CustomPaint(
+                              painter: ChartPainter(
+                                option: option,
+                                layout: layout,
+                                labelStyle: labelStyle,
+                                dataLabelBaseStyle: baseLabel,
+                                gridColor: option.gridColor ?? colorScheme.outlineVariant,
+                                crosshairColor: colorScheme.outline,
+                                surfaceColor: colorScheme.surface,
+                                textScaler: textScaler,
+                                textDirection: textDirection,
+                                activeIndices: activeIndices,
+                                hiddenSeries: _hiddenSeries,
+                                animation: _dataProgress,
+                                fromData: _fromData,
+                                visibility: _visibility,
+                                axisTransition: axisTransition,
+                                repaint: _repaint,
+                              ),
+                              child: const SizedBox.expand(),
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (layout.isDrawable && hasWidgetLabels)
+                        Positioned.fromRect(
+                          rect: layout.plotRect,
+                          child: IgnorePointer(
+                            child: ClipRect(
+                              child: ListenableBuilder(
+                                listenable: _repaint,
+                                builder: (BuildContext context, Widget? child) =>
+                                    _buildWidgetLabelLayer(context, option, layout),
+                              ),
+                            ),
+                          ),
+                        ),
+                      if (tooltipData != null)
+                        Positioned.fill(
                           child: _buildTooltipOverlay(
                             context: context,
                             option: option,
@@ -462,8 +664,19 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
                             labelStyle: labelStyle,
                           ),
                         ),
-                      ),
-                  ],
+                    ],
+                  );
+                }
+
+                if (fromLayout == null) {
+                  return buildStack(1);
+                }
+                return AnimatedBuilder(
+                  animation: _axisController,
+                  builder: (BuildContext context, Widget? child) {
+                    final double t = Curves.easeInOutCubic.transform(_axisController.value);
+                    return buildStack(t);
+                  },
                 );
               },
             ),
@@ -514,7 +727,7 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
               label: option.series[i].name,
               active: !_hiddenSeries.contains(i),
               labelStyle: labelStyle,
-              shape: option.series[i].legendIconShape ?? option.legend.iconShape,
+              shape: _legendShapeFor(option, i),
               iconSize: option.legend.iconSize,
               iconBuilder: option.series[i].legendIconBuilder ?? option.legend.iconBuilder,
               onTap: () => _toggleSeries(i),
@@ -522,6 +735,22 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
         ],
       ),
     );
+  }
+
+  LegendIconShape _legendShapeFor(ChartOption option, int seriesIndex) {
+    final SeriesOption series = option.series[seriesIndex];
+    final LegendIconShape? explicit = series.legendIconShape;
+    if (explicit != null) {
+      return explicit;
+    }
+    final LegendIconShape? global = option.legend.iconShape;
+    if (global != null) {
+      return global;
+    }
+    if (series is LineSeriesOption) {
+      return series.symbolShape ?? LegendIconShape.circle;
+    }
+    return LegendIconShape.circle;
   }
 
   Widget _buildWidgetLabelLayer(BuildContext context, ChartOption option, ChartLayout layout) {
@@ -643,6 +872,19 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
           ],
           labelStyle: labelStyle,
         );
+    final Widget card = KeyedSubtree(
+      key: const ValueKey<String>('fl_device_charts_tooltip'),
+      child: child,
+    );
+    // TapRegion 始终包住卡片：tapOutside 时监听外部按下隐藏 Tooltip；
+    // alwaysShow 时不监听外部点击，但卡片仍吸收点击，避免穿透到图表改选数据点。
+    final Widget content = TapRegion(
+      behavior: HitTestBehavior.opaque,
+      onTapOutside: option.tooltip.dismissMode == TooltipDismissMode.tapOutside
+          ? (PointerDownEvent event) => _hideTooltip()
+          : null,
+      child: IgnorePointer(child: card),
+    );
     return CustomSingleChildLayout(
       delegate: _TooltipLayoutDelegate(
         anchor: Offset(
@@ -650,10 +892,7 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
           layout.plotRect.center.dy,
         ),
       ),
-      child: KeyedSubtree(
-        key: const ValueKey<String>('fl_device_charts_tooltip'),
-        child: child,
-      ),
+      child: content,
     );
   }
 }

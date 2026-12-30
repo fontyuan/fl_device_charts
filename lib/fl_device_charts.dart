@@ -12,6 +12,7 @@ export 'package:fl_device_charts/src/core/nice_ticks.dart';
 export 'package:fl_device_charts/src/core/scale.dart';
 export 'package:fl_device_charts/src/model/chart_option.dart';
 export 'package:fl_device_charts/src/model/chart_validation.dart' show validateChartOption;
+export 'package:fl_device_charts/src/render/axis_transition.dart';
 export 'package:fl_device_charts/src/render/chart_layout.dart';
 export 'package:fl_device_charts/src/render/chart_painter.dart';
 export 'package:fl_device_charts/src/render/legend_icon.dart';

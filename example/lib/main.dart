@@ -12,7 +12,11 @@ Widget _barLegendIcon(Color color, double size) {
   return Icon(Icons.bar_chart_rounded, size: size + 2, color: color);
 }
 
-String _percentFormatter(num value) => '${value.toStringAsFixed(0)}%';
+String _percentFormatter(num value) {
+  final double number = value.toDouble();
+  final String text = number == number.roundToDouble() ? number.toStringAsFixed(0) : number.toStringAsFixed(1);
+  return '$text%';
+}
 
 String _wanLabelFormatter(ChartLabelData data) => '${data.value}万';
 
@@ -342,19 +346,19 @@ class _DemoPageState extends State<DemoPage> {
         children: <Widget>[
           _ChartCard(
             title: '折线 + 柱状组合图',
-            subtitle: '点击 / 长按查看十字线 Tooltip；左右拖动平移 dataZoom；点击图例切换系列（带显隐动画），刷新按钮触发数据切换动画',
+            subtitle: '点击 / 长按查看十字线 Tooltip，点击空白处隐藏；左右拖动平移 dataZoom；点击图例切换系列（带显隐动画），刷新按钮触发数据切换动画',
             child: ChartView(option: _comboOption, height: 320),
           ),
           const SizedBox(height: 16),
           const _ChartCard(
             title: '正负柱状图',
-            subtitle: '自定义图例图形（柱状图标）、自定义 Tooltip 内容；柱状图自动包含 0 基线',
+            subtitle: '自定义图例图形（柱状图标）、自定义 Tooltip 内容；柱体默认直角（barRadius 默认 0），柱状图自动包含 0 基线',
             child: ChartView(option: _barOption, height: 280),
           ),
           const SizedBox(height: 16),
           const _ChartCard(
             title: '双 Y 轴 + 双 X 轴',
-            subtitle: '左轴看销售额、右轴看利润率；底部为月份类目轴、顶部为季度类目轴（各自独立带宽）。Tooltip 按 X 轴分组显示',
+            subtitle: '左轴看销售额、右轴看利润率；点击系列只显示其所在 X 轴的一条 axisPointer 与单个分组 Tooltip；双 Y 轴图例切换时两条轴的刻度保持固定，仅显隐系列',
             child: ChartView(option: _dualAxisOption, height: 340),
           ),
           const SizedBox(height: 16),
@@ -366,7 +370,7 @@ class _DemoPageState extends State<DemoPage> {
           const SizedBox(height: 16),
           const _ChartCard(
             title: '折线数据点形状（symbolShape）',
-            subtitle: '数据点默认圆形且与图例互不影响：各系列分别指定圆 / 方 / 三角 / 菱形，而图例保持默认圆形',
+            subtitle: '各系列分别指定圆 / 方 / 三角 / 菱形；图例与 axisPointer 高亮点默认跟随对应 symbolShape，可用 legendIconShape 或 LegendOption.iconShape 单独覆盖',
             child: ChartView(option: _symbolOption, height: 340),
           ),
           const SizedBox(height: 16),
