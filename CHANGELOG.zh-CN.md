@@ -11,6 +11,7 @@
   - `alwaysShow` 保持 Tooltip 显示，直到下一次点击绘图区或 `TooltipOption.show` 变为 false；平移与滑块操作不会清空激活选中。两种模式下卡片都会吸收落在自身的点击
 - `computeChartLayout(..., hiddenSeries: ...)`：新增可选隐藏系列索引集合（默认空）；单 Y 轴时 Y 轴刻度与标签按可见系列计算（双 Y 轴图表保持全部绑定系列的固定范围）
 - 公开导出 `AxisTransition`：封装 Y 轴过渡的 `from` / `to` 布局、缓动后的 `progress`、`immediateAxisIndices`、`instantRangeChangeThreshold`、`isActive`、`currentLayout`、`hasDifferentYAxisRanges`、捕获的 `visualFrom` 层、`hasCapturedVisual`、`visualLayers`、`captureVisualState()` 及公开的 `AxisTickLayer`（标签、布局映射、不透明度），由 `ChartView` 与 `ChartPainter.axisTransition` 共用
+- 大规模折线采样：公开 `LineSampling` 枚举（`none`、`auto`、`lttb`、`average`、`min`、`max`、`minMax`）与 `LineSeriesOption.sampling`（默认 `LineSampling.auto`）。`auto` 仅在 `dataZoom` 可见窗口的有限原始点数超过 `2 × plotRect.width` 逻辑像素时触发，按 1 逻辑像素分桶保留每桶首 / 最小 / 最大 / 末点（按原始索引顺序去重，最多 4 点/桶），稀疏窗口自动恢复原始点；`lttb` 目标约 `2 × width` 个点，`average` / `min` / `max` 每像素桶输出 1 个点，`minMax` 强制包络，`none` 绘制原始点。断点分段处理、绝不跨段连线；采样点保留原始数据索引，Tooltip、点击与 axisPointer 高亮点仍对应原始数据
 
 ### 变更
 
@@ -24,6 +25,8 @@
 - **`BarSeriesOption.barRadius` 默认值从 `4` 改为 `0`**：柱体默认直角。迁移：需要圆角时请显式设置 `barRadius`（如 `barRadius: 4`）
 - **`LegendOption.iconShape` 改为可空且默认 `null`**：图例默认跟随折线系列的 `symbolShape`（柱状或未设置 symbol 的系列用 `circle`）；显式设置 `LegendOption.iconShape` 或 `SeriesOption.legendIconShape` 仍可覆盖。迁移：需要强制圆形图例时传 `iconShape: LegendIconShape.circle`（或系列级覆盖）
 - **自动刻度留白与稳定步长**：未指定 `min` / `max` 且数据极值恰好落在自动刻度边界时，该侧向外扩一个刻度间隔，避免折线 symbol、数据标签与柱体被绘图区边缘裁切；组合图/包含 0 的轴同样适用（数据最大 200 时刻度为 `0..250`），包含 0 的非负轴下界保持 `0`。刻度步长从 `{1, 2, 5, 10} × 10^n` 候选中选择使刻度数量最接近 `splitNumber + 1` 的步长（相同时保留较小步长），避免隐藏系列后标签密度翻倍或出现 25 / 75 / 125 这类不直观步长。显式边界不额外扩展
+- **高密度自动跳过与柱状批量绘制**：折线系列可见有限原始点数超过 `2 × plotRect.width` 时自动跳过 symbol 与数据标签（`formatter` / `builder` 都不调用），即使 `sampling: none` 也生效；柱状系列平均类目带宽小于 2 逻辑像素（可见类目数 > `plotRect.width / 2`）时自动跳过数据标签；窗口变稀疏后均自动恢复。柱宽小于 2 逻辑像素时自动改用直角。同一系列的直角柱合并为一次 `drawRawPoints` 调用（竖向线段，butt cap、线宽等于柱宽，与填充矩形等价）；保留正圆角（柱宽 ≥ 2px）的柱合并为单个 `Path` 并只调用一次 `drawPath`。这样既避免逐根 `drawRRect`，也避免 1 万个子路径 `Path` 在 CanvasKit 上极端缓慢的栅格化。X 轴可见类目超过 64 个时抽样 24 个标签估算抽稀间隔，只测量并缓存实际绘制标签；相同数据列表引用跳过逐点比较扫描
+- **大数据交互缓存**：仅激活指针/选中变化时 `ChartView` 复用目标 `ChartLayout` 缓存；`ChartPainter` 按 option/layout/动画进度缓存折线采样几何与折线/面积 `Path`；可见有限点数按数据列表与轴窗口缓存。因此 10 万点折线上拖动指针保持流畅，不会每帧重新采样或重建折线路径
 - 示例说明同步更新：单轴 Tooltip、图例联动 Y 轴重算、柱体默认直角、图例跟随 symbol 与 Tooltip 外部点击隐藏
 
 ### 修复

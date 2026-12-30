@@ -26,6 +26,7 @@
 - 图例：内置圆 / 方 / 三角 / 菱形 + 自定义图形 builder；折线默认跟随自身 `symbolShape`，支持全局或系列级覆盖
 - Tooltip 与十字线：内置卡片 + 自定义内容 builder；每次点击只激活一条 X 轴，其分组只包含绑定到该轴的系列；默认点击卡片外隐藏
 - 自动“漂亮刻度”、数值格式化（`万` / `亿` / 千分位）、类目标签自动抽稀、跟随主题、支持 RTL 与系统字体缩放
+- **大数据量支持**：`LineSeriesOption.sampling`（默认 `LineSampling.auto`，支持 `none` / `auto` / `lttb` / `average` / `min` / `max` / `minMax`）、高密度自动跳过 symbol 与数据标签、柱状批量绘制（直角/细柱一次 `drawRawPoints`，圆角宽柱每系列一个 `Path`）、X 轴标签抽样测宽与缓存
 - 支持 Android / iOS / Web / Windows / macOS / Linux（纯 Dart 绘制，不涉及原生通道）
 
 ---
@@ -218,6 +219,7 @@ const LineSeriesOption(
   symbolSize: 6,
   symbolShape: LegendIconShape.diamond, // 数据点形状；null 为圆；图例默认跟随该形状，可显式覆盖
   area: false,       // 面积填充（14% 透明度）
+  sampling: LineSampling.auto, // 大数据量采样；auto/none/lttb/average/min/max/minMax
   zIndex: 0,
 );
 
@@ -242,6 +244,16 @@ const BarSeriesOption(
 - 柱体默认直角（`barRadius` 默认 `0`）；需要圆角时请显式设置 `barRadius`，正值圆顶部、负值圆底部。
 - 多系列默认按 `kDefaultSeriesColors`（ECharts 九色调色板）依次取色。
 - `zIndex` 只影响系列绘制层叠（同一系列的面积、折线、数据点与 Canvas 文本标签作为一层一起绘制）；不影响图例、Tooltip 顺序、柱状槽位与柱宽，也不参与坐标轴 / 网格 / 十字线排序。
+
+### 大数据量
+
+- **折线采样（`LineSeriesOption.sampling = LineSampling.auto`）**：只考虑当前 `dataZoom` 可见窗口。`auto` 下，可见有限原始点数超过 `2 × plotRect.width`（逻辑像素）时触发：按 X 每 1 个逻辑像素分桶，每桶按原始索引顺序保留首、最小、最大、末点（去重，最多 4 点/桶）；360px 宽手机下约最多绘制 1440 个点而不是 10 万个，同时保留峰谷与段首尾。平移/缩放到稀疏窗口（可见点数 ≤ `2 × plotRect.width`）时自动恢复原始点精确绘制。
+- **显式折线算法**：`LineSampling.lttb`（Largest-Triangle-Three-Buckets，目标约 `2 × plotRect.width` 个点）、`average` / `min` / `max`（每个逻辑像素桶取均值 / 最小值 / 最大值 1 个点）、`minMax`（强制 min-max 包络）、`none`（完全按原始点绘制）。
+- **断点与索引**：`null` / 非有限值会把数据拆成独立段，采样分段处理、绝不跨断点连线；采样结果保留原始数据索引，Tooltip、axisPointer 高亮点与点击命中始终使用原始数据及其索引。数值动画期间按当前动画值采样。
+- **高密度自动跳过（始终生效）**：折线系列可见有限原始点数超过 `2 × plotRect.width` 时，自动跳过该系列 symbol 与数据标签（`formatter` / `builder` 都不调用），即使 `sampling: none` 也生效；柱状系列平均类目带宽小于 2 逻辑像素（可见类目数 > `plotRect.width / 2`）时自动跳过数据标签。窗口变稀疏（例如放大或收窄 `dataZoom` 窗口）后自动恢复。
+- **柱状保持精确**：不合并类目、不聚合数值。直角柱（包括全部柱宽小于 2 逻辑像素、自动使用直角/跳过圆角的细柱）每个系列合并为一次 `canvas.drawRawPoints` 调用（竖向线段，`strokeWidth = 柱宽` 且 butt cap，与填充矩形等价）；保留正圆角（柱宽 ≥ 2px）的柱每个系列合并为单个 `Path` 并只调用一次 `canvas.drawPath`。这样既避免逐根 `drawRRect`，也避免 1 万个子路径 `Path` 带来的极端栅格化卡顿。只遍历可见类目。
+- **布局热点优化**：X 轴可见类目超过 64 个时，先均匀抽样 24 个标签估算抽稀间隔，再只测量并缓存实际绘制的标签（避免每帧对每个可见类目做 TextPainter 测量）；文本测量结果使用有上限的缓存。传入相同引用数据列表的系列跳过逐点比较扫描。仅选中/十字线变化时（option、尺寸、样式、zoom 与隐藏集合未变）`ChartView` 复用目标 `ChartLayout`；`ChartPainter` 按 option/layout/动画进度缓存折线采样几何与折线/面积 `Path`，因此 10 万点折线上拖动指针不会每帧重新采样或重建路径。
+- **交互不变**：Tooltip、点击选中、十字线与 dataZoom 始终基于原始类目索引，不基于采样点。
 
 ### 数据标签（LabelOption）
 
@@ -609,7 +621,7 @@ XAxisLayout, YAxisLayout, computeChartLayout, validateChartOption,
 YAxisLabelLayout, XAxisLabelLayout, AxisTickLayer, AxisTransition
 
 // 算法、常量与工具
-ValueAxisTicks, buildValueAxisTicks, formatAxisNumber, BandScale, LinearScale,
+ValueAxisTicks, buildValueAxisTicks, LineSampling, formatAxisNumber, BandScale, LinearScale,
 kDefaultSeriesColors, chartYLabelGap, chartXLabelGap, chartAxisNameGap
 ```
 
@@ -634,7 +646,7 @@ kDefaultSeriesColors, chartYLabelGap, chartXLabelGap, chartAxisNameGap
 - 数据标签默认关闭；默认文本是原始数值字符串；`hideOverlap` 默认关闭且只处理 Canvas 纯文本标签；不存在按像素测量 Widget 标签后隐藏重叠的机制。
 - **Widget 标签限制**：永远渲染在全部 Canvas 内容（包括更高 `zIndex` 的图形与文本）之上，不会被它们遮挡；不参与 `hideOverlap`；不可交互；随每个动画 tick 重建并重排位置；`builder` 可能被多次调用，需保持幂等。
 - 折线 symbol 只支持 `circle` / `square` / `triangle` / `diamond` 四种内置形状；图例的 `iconBuilder` 用于自定义图例，不复用为数据点。
-- 性能建议：点数很多时设 `showSymbol: false`；柱状类目很多时配合 `dataZoom` 限制可见范围；每个 `ChartView` 已内置 `RepaintBoundary`，大屏多图可直接并列放置；配置大量 Widget 标签会增加每帧构建开销，请按需开启或使用 Canvas 文本标签。
+- 性能建议：折线默认已启用自动采样（`sampling: LineSampling.auto`），高密度时自动跳过 symbol / 数据标签；在略低于高密度阈值时 `showSymbol: false` 仍可进一步省开销；柱状类目很多时配合 `dataZoom` 限制可见范围；每个 `ChartView` 已内置 `RepaintBoundary`，大屏多图可直接并列放置；配置大量 Widget 标签会增加每帧构建开销，请按需开启或使用 Canvas 文本标签。
 
 ---
 
@@ -663,12 +675,12 @@ kDefaultSeriesColors, chartYLabelGap, chartXLabelGap, chartAxisNameGap
 ```bash
 flutter pub get             # 若本机镜像源受限，改用 flutter pub get --offline
 flutter analyze             # 期望：No issues found!
-flutter test                # 当前 103 项测试：算法、布局、双轴、数据标签、symbol、zIndex、交互
+flutter test                # 当前 120 项测试：算法、布局、双轴、数据标签、symbol、zIndex、交互、大数据
 
 cd example
 flutter pub get
 flutter analyze
-flutter test                # example 冒烟测试：6 张图渲染、图例切换、主题切换
+flutter test                # example 冒烟测试：8 张图渲染、图例切换、主题切换
 ```
 
 `example/` 是可直接运行的示例工程（如 `flutter run -d chrome` / `flutter run -d windows`），包含：
@@ -679,6 +691,13 @@ flutter test                # example 冒烟测试：6 张图渲染、图例切�
 - 数据标签（文本 `formatter` + 带图标 Widget `builder`、位置、`hideOverlap`、标签随图例显隐更新）
 - 折线数据点形状（`symbolShape` 四种内置形状；图例与 axisPointer 高亮点默认跟随系列 symbol）
 - 系列层级（`zIndex` 叠层，图例与 Tooltip 顺序不变）
+- 大数据量（10 万点折线 + `LineSampling` 下拉切换 `auto`/`lttb`/`average`/`min`/`max`/`minMax`/`none`；1 万类目柱状批量 `Path` 绘制）
+
+大数据量本地 benchmark（不进入 CI 门禁）：
+
+```bash
+flutter test benchmark/large_data_benchmark.dart --reporter expanded
+```
 
 README 顶部截图由 `example` 页面渲染生成（`doc/images/overview.png`、`overview_dark.png`）。
 
@@ -697,6 +716,8 @@ fl_device_charts/
 │       ├── core/scale.dart                   # BandScale / LinearScale 数学工具
 │       ├── render/chart_layout.dart          # computeChartLayout：共享绘图区 + 各 X/Y 轴布局 + 可见窗口
 │       ├── render/axis_transition.dart       # AxisTransition：Y 轴值域插值、刻度即时切换判定与交叉淡化状态
+│       ├── render/large_data.dart            # 内部：折线采样算法（auto/minMax/LTTB/average/min/max）与高密度自动跳过判定
+│       ├── render/bar_geometry.dart          # 内部：柱体圆角半径 / 批量 Path 辅助
 │       ├── render/zoom_window.dart           # 内部：布局与 ChartView 共用的 dataZoom 归一化（不导出）
 │       ├── render/label_geometry.dart        # 内部：动画插值 / 标签几何 / 柱体矩形 / hideOverlap（不导出）
 │       ├── render/label_assembly.dart        # 内部：Canvas 文本与 Widget 标签共用的可见标签项装配（不导出）
