@@ -183,8 +183,8 @@ Axis rules:
 
 - `xAxes` and `yAxes` must each contain 1 or 2 axes; if both resolve to the same side (for example both explicitly `bottom`) an `ArgumentError` is thrown.
 - When `position` is omitted, index 0 is `bottom` for X / `left` for Y, and index 1 takes the opposite side of the resolved index-0 position.
-- Each Y axis computes ticks and range from the series bound to it (`yAxisIndex`); if **any bar series is bound to that axis** (even when hidden by the legend), the auto range keeps the zero baseline. **With one Y axis**, visible series determine the range, so ticks/labels rescale on legend toggles; if every bound series is hidden, the axis falls back to the full range of all bound series instead of `0..1` (an axis with no bound series keeps `0..1`). Hiding a bar series therefore never drops the axis to a non-zero minimum such as 100. **With two Y axes**, both axes always use all their bound series regardless of legend visibility, so ticks/ranges stay fixed while series fade. The two Y axes are not forced to align ticks.
-- **Auto headroom**: whenever an auto bound (`min` / `max` omitted) lands exactly on a data extremum, that side is extended outward by one tick interval so the highest/lowest line, symbols, data labels and bars are not cut off at the plot edge. This also applies to combo/bar axes that include zero (e.g. data up to 200 gets ticks `0..250`, keeping the peak symbol inside the plot). The zero-inclusive positive floor stays at `0` (it is never extended below zero). Explicit `min` / `max` bounds are not padded.
+- Each Y axis computes ticks and range from the series bound to it (`yAxisIndex`). **Auto value ranges include the zero baseline by default** (like ECharts' default `scale: false`): positive line and bar data start at `0` instead of 50/80/100; explicit `min` / `max` still override that side. **With one Y axis**, visible series determine the non-zero extent, so ticks/labels rescale on legend toggles; if every bound series is hidden, the axis falls back to the full range of all bound series instead of `0..1` (an axis with no bound series keeps `0..1`). Hiding a bar/line series never drops a zero-inclusive positive axis to a non-zero minimum. **With two Y axes**, both axes always use all their bound series regardless of legend visibility, so ticks/ranges stay fixed while series fade. The two Y axes are not forced to align ticks.
+- **Auto headroom**: whenever an auto bound (`min` / `max` omitted) lands exactly on a data extremum, that side is extended outward by one tick interval so the highest/lowest line, symbols, data labels and bars are not cut off at the plot edge. This also applies to zero-inclusive axes (e.g. data up to 200 gets ticks `0..250`, keeping the peak symbol inside the plot). The zero-inclusive positive floor stays at `0` (it is never extended below zero). Explicit `min` / `max` bounds are not padded.
 - Every value Y axis draws its own `splitLine` by default and can opt out with `SplitLineOption(show: false)`. Category X axes have no `splitLine` and draw no vertical grid lines.
 - Every X axis has its own `data` and band width; all X axes share the same `dataZoom` ratio, converted to each axis's category count. An X axis with empty `data` is valid and draws no points, bars, labels or highlights.
 
@@ -238,7 +238,7 @@ Data and drawing rules:
 - Lines break at `null` / non-finite values; a segment with a single valid point draws no line (`showSymbol: true` draws the point; with `showSymbol: false` a fallback dot of radius `lineWidth` is kept and is unaffected by `symbolShape`).
 - Line points are circles by default (`symbolShape: null`); setting `symbolShape` changes both the points and — unless overridden — the legend icon and the axisPointer highlight shape. Legend icon precedence is `SeriesOption.legendIconBuilder` → `LegendOption.iconBuilder` (custom icon builders) and `SeriesOption.legendIconShape` → `LegendOption.iconShape` → line `symbolShape` → circle (for bars and other series without a symbol).
 - Bar slots are grouped **per X axis**: all bar series with the same `xAxisIndex` (whether bound to the left or right Y axis) sit side by side in declaration order; different X axes compute their own slots. Slots and widths never change when a series is hidden or when `zIndex` changes.
-- If any bar series is bound to a Y axis (even if currently hidden by the legend), that axis's range automatically includes the zero baseline.
+- Auto Y axis ranges include the zero baseline by default for both line and bar series (unless an explicit `min` / `max` replaces that side).
 - Bars have square corners by default (`barRadius` defaults to `0`); set `barRadius` on the series to round positive bar tops and negative bar bottoms.
 - Multiple series take colors from `kDefaultSeriesColors` (ECharts nine-color palette).
 - `zIndex` only affects series painting layers (a series' area, line, symbols and Canvas text labels are painted together as one layer). It does not affect legend or Tooltip order, bar slots or widths, and does not order axes, grid lines or the crosshair.
@@ -662,7 +662,7 @@ Every public class and field has Chinese dartdoc comments visible on hover in yo
 ```bash
 flutter pub get             # use flutter pub get --offline if your mirror is restricted
 flutter analyze             # expected: No issues found!
-flutter test                # currently 98 tests: algorithms, layout, dual axes, labels, symbols, zIndex, interaction
+flutter test                # currently 99 tests: algorithms, layout, dual axes, labels, symbols, zIndex, interaction
 
 cd example
 flutter pub get

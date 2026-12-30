@@ -183,8 +183,8 @@ const ValueAxisOption(
 
 - `xAxes`、`yAxes` 长度必须为 1 或 2；两条轴最终落在同一侧（例如都显式 `bottom`）会抛 `ArgumentError`。
 - 索引 0 未指定位置时 X 默认 `bottom`、Y 默认 `left`；索引 1 未指定时取索引 0 已解析位置的相反侧。
-- 每条 Y 轴按绑定到它（`yAxisIndex`）的系列自动计算刻度和范围；只要该轴绑定了**任意柱状系列**（即使当前被图例隐藏），自动范围仍保留 0 基线。**只有一条 Y 轴时**，由可见系列决定范围，因此切换图例会重算刻度与标签；全部绑定系列都被隐藏时回退到全部绑定系列的完整范围而不是 `0..1`（无绑定系列的空轴仍为 `0..1`）。因此隐藏柱状系列不会让最小值掉到 100 这类非零基线。**有两条 Y 轴时**，两条轴始终使用各自全部绑定系列（不受图例显隐影响），切换图例只改变系列显隐，刻度范围保持固定。两条 Y 轴不强制刻度对齐。
-- **自动留白**：未显式指定 `min` / `max` 时，自动刻度边界若恰好落在数据极值上，该侧向外再扩一个刻度间隔，避免最高/最低的折线、数据点 symbol、数据标签或柱体被绘图区边缘裁切。组合图/包含 0 的轴同样适用（例如数据最大 200 时刻度为 `0..250`，最高点 symbol 不会贴顶）；包含 0 的非负轴下界保持 `0`，不向负方向扩展。显式 `min` / `max` 不额外扩展。
+- 每条 Y 轴按绑定到它（`yAxisIndex`）的系列自动计算刻度和范围。**自动数值范围默认包含 0 基线**（与 ECharts 默认 `scale: false` 一致）：正值的折线与柱状轴都从 `0` 开始，不再出现 50 / 80 / 100 这类默认最小值；显式 `min` / `max` 仍覆盖对应侧。**只有一条 Y 轴时**，由可见系列决定非零范围，因此切换图例会重算刻度与标签；全部绑定系列都被隐藏时回退到全部绑定系列的完整范围而不是 `0..1`（无绑定系列的空轴仍为 `0..1`）。隐藏柱状或折线系列都不会让包含 0 的正向轴最小值跳出非零值。**有两条 Y 轴时**，两条轴始终使用各自全部绑定系列（不受图例显隐影响），切换图例只改变系列显隐，刻度范围保持固定。两条 Y 轴不强制刻度对齐。
+- **自动留白**：未显式指定 `min` / `max` 时，自动刻度边界若恰好落在数据极值上，该侧向外再扩一个刻度间隔，避免最高/最低的折线、数据点 symbol、数据标签或柱体被绘图区边缘裁切。包含 0 基线的轴同样适用（例如数据最大 200 时刻度为 `0..250`，最高点 symbol 不会贴顶）；包含 0 的非负轴下界保持 `0`，不向负方向扩展。显式 `min` / `max` 不额外扩展。
 - 每个数值 Y 轴默认都绘制自己的 `splitLine`；可分别用 `SplitLineOption(show: false)` 关闭。分类 X 轴没有 `splitLine`，不画竖向网格线。
 - 每条 X 轴有自己独立的 `data` 与带宽；共享同一个 `dataZoom` 窗口比例，按各自类目数换算可见范围。空类目的 X 轴合法，但不画点、柱、标签或高亮点。
 
@@ -238,7 +238,7 @@ const BarSeriesOption(
 - 折线遇到 `null` / 非有限数会断开；只有单个有效点的段不连线（`showSymbol: true` 时绘制点；`showSymbol: false` 时保留半径等于 `lineWidth` 的兜底圆点，不受 `symbolShape` 影响）。
 - 折线的数据点形状默认是圆形（`symbolShape: null`）；设置 `symbolShape` 会同时改变数据点，并默认同步到图例图标与 axisPointer 高亮点形状。图例形状优先级：系列 `legendIconShape` → 全局 `LegendOption.iconShape` → 折线 `symbolShape` → 圆形（柱状等无 symbol 系列回退为圆形）；自定义图标 builder 优先于形状（系列 `legendIconBuilder` → 全局 `LegendOption.iconBuilder`）。
 - 柱状槽位按 **X 轴**分组：同一 `xAxisIndex` 的所有柱状系列（无论绑定左轴还是右轴）按系列声明顺序并排占槽位；不同 X 轴各自计算槽位。槽位与柱宽不随图例隐藏或 `zIndex` 重排而变化。
-- 只要某条 Y 轴绑定了柱状系列（即使当前被图例隐藏），该 Y 轴范围自动包含 0 基线。
+- 折线与柱状的自动 Y 轴范围默认包含 0 基线（除非该侧被显式 `min` / `max` 覆盖）。
 - 柱体默认直角（`barRadius` 默认 `0`）；需要圆角时请显式设置 `barRadius`，正值圆顶部、负值圆底部。
 - 多系列默认按 `kDefaultSeriesColors`（ECharts 九色调色板）依次取色。
 - `zIndex` 只影响系列绘制层叠（同一系列的面积、折线、数据点与 Canvas 文本标签作为一层一起绘制）；不影响图例、Tooltip 顺序、柱状槽位与柱宽，也不参与坐标轴 / 网格 / 十字线排序。
@@ -662,7 +662,7 @@ kDefaultSeriesColors, chartYLabelGap, chartXLabelGap, chartAxisNameGap
 ```bash
 flutter pub get             # 若本机镜像源受限，改用 flutter pub get --offline
 flutter analyze             # 期望：No issues found!
-flutter test                # 当前 98 项测试：算法、布局、双轴、数据标签、symbol、zIndex、交互
+flutter test                # 当前 99 项测试：算法、布局、双轴、数据标签、symbol、zIndex、交互
 
 cd example
 flutter pub get
