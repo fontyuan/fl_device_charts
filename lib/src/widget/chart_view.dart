@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:fl_device_charts/src/core/nice_ticks.dart';
 import 'package:fl_device_charts/src/model/chart_option.dart';
 import 'package:fl_device_charts/src/model/chart_validation.dart';
+import 'package:fl_device_charts/src/render/axis_transition.dart';
 import 'package:fl_device_charts/src/render/chart_layout.dart';
 import 'package:fl_device_charts/src/render/chart_painter.dart';
 import 'package:fl_device_charts/src/render/label_assembly.dart';
@@ -84,6 +85,12 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
 
   /// 图例显隐动画期间用于 Y 轴刻度插值的起始隐藏集合；为 null 表示没有刻度过渡。
   Set<int>? _axisTransitionFromHidden;
+
+  /// 连续切换图例时，用上一帧实际渲染的 layout 作为新过渡起点，避免跳回上一轮目标。
+  ChartLayout? _axisTransitionFromLayout;
+
+  /// 最近一帧实际渲染的 layout（含刻度插值结果），供连续图例切换续接使用。
+  ChartLayout? _lastVisualLayout;
 
   @override
   void initState() {
@@ -208,11 +215,12 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
     if (status != AnimationStatus.completed) {
       return;
     }
-    if (_axisTransitionFromHidden == null) {
+    if (_axisTransitionFromHidden == null && _axisTransitionFromLayout == null) {
       return;
     }
     setState(() {
       _axisTransitionFromHidden = null;
+      _axisTransitionFromLayout = null;
     });
   }
 
@@ -288,9 +296,16 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
     }
     setState(() {
       if (widget.legendAnimationDuration > Duration.zero) {
-        _axisTransitionFromHidden = _hiddenSeries;
+        if (_axisController.isAnimating && _lastVisualLayout != null) {
+          _axisTransitionFromLayout = _lastVisualLayout;
+          _axisTransitionFromHidden = null;
+        } else {
+          _axisTransitionFromLayout = null;
+          _axisTransitionFromHidden = _hiddenSeries;
+        }
       } else {
         _axisTransitionFromHidden = null;
+        _axisTransitionFromLayout = null;
       }
       _hiddenSeries = next;
     });
@@ -375,15 +390,18 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
       if (dataIndex == null || !xAxis.isVisible(dataIndex) || dataIndex >= series.data.length) {
         continue;
       }
+      final double? animated = LabelGeometry.animatedValue(
+        fromData: _fromData,
+        series: series,
+        seriesIndex: seriesIndex,
+        dataIndex: dataIndex,
+        progress: _dataProgress.value,
+      );
+      if (animated == null) {
+        continue;
+      }
       if (series is BarSeriesOption) {
-        final double? animated = LabelGeometry.animatedValue(
-          fromData: _fromData,
-          series: series,
-          seriesIndex: seriesIndex,
-          dataIndex: dataIndex,
-          progress: _dataProgress.value,
-        );
-        if (animated == null || animated == 0) {
+        if (animated == 0) {
           continue;
         }
         final Rect rect = LabelGeometry.barRect(
@@ -401,16 +419,6 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
           return series.xAxisIndex;
         }
       } else if (series is LineSeriesOption) {
-        final double? animated = LabelGeometry.animatedValue(
-          fromData: _fromData,
-          series: series,
-          seriesIndex: seriesIndex,
-          dataIndex: dataIndex,
-          progress: _dataProgress.value,
-        );
-        if (animated == null) {
-          continue;
-        }
         final Offset point = Offset(xAxis.xOf(dataIndex), yAxis.yOf(animated));
         final double hitRadius = math.max(series.symbolSize + 6, 14);
         if (point.dy >= layout.plotRect.top - hitRadius &&
@@ -535,32 +543,34 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
                   zoomEnd: _zoomEnd,
                   hiddenSeries: _hiddenSeries,
                 );
+                final ChartLayout? fromLayoutOverride = _axisTransitionFromLayout;
                 final Set<int>? fromHidden = _axisTransitionFromHidden;
-                final ChartLayout? rawFromLayout = fromHidden == null
-                    ? null
-                    : computeChartLayout(
-                        size: size,
-                        option: option,
-                        labelStyle: labelStyle,
-                        textScaler: textScaler,
-                        textDirection: textDirection,
-                        zoomStart: _zoomStart,
-                        zoomEnd: _zoomEnd,
-                        hiddenSeries: fromHidden,
-                      );
+                final ChartLayout? rawFromLayout = fromLayoutOverride ??
+                    (fromHidden == null
+                        ? null
+                        : computeChartLayout(
+                            size: size,
+                            option: option,
+                            labelStyle: labelStyle,
+                            textScaler: textScaler,
+                            textDirection: textDirection,
+                            zoomStart: _zoomStart,
+                            zoomEnd: _zoomEnd,
+                            hiddenSeries: fromHidden,
+                          ));
                 final ChartLayout? fromLayout = rawFromLayout != null &&
-                        !_sameYAxisRanges(rawFromLayout, targetLayout)
+                        AxisTransition.hasDifferentYAxisRanges(rawFromLayout, targetLayout)
                     ? rawFromLayout
                     : null;
-                final Set<int> immediateAxisIndices = fromLayout == null
-                    ? const <int>{}
-                    : _instantYAxisIndices(fromLayout, targetLayout);
 
                 Widget buildStack(double progress) {
                   final double t = progress.clamp(0.0, 1.0).toDouble();
-                  final bool transitioning = fromLayout != null && t < 1;
-                  final ChartLayout layout =
-                      transitioning ? _interpolateAxisLayout(fromLayout, targetLayout, t) : targetLayout;
+                  final AxisTransition? axisTransition =
+                      fromLayout != null && t < 1
+                          ? AxisTransition(from: fromLayout, to: targetLayout, progress: t)
+                          : null;
+                  final ChartLayout layout = axisTransition?.currentLayout ?? targetLayout;
+                  _lastVisualLayout = layout;
                   final List<int?> activeIndices =
                       option.tooltip.show ? _activeIndices : const <int?>[];
                   final ChartTooltipData? tooltipData = option.tooltip.show && layout.isDrawable
@@ -601,12 +611,7 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
                                 animation: _dataProgress,
                                 fromData: _fromData,
                                 visibility: _visibility,
-                                axisFromLayout: transitioning ? fromLayout : null,
-                                axisTransition: transitioning ? t : 1,
-                                immediateYAxisIndices: transitioning ? immediateAxisIndices : const <int>{},
-                                axisTargetLayout: transitioning && immediateAxisIndices.isNotEmpty
-                                    ? targetLayout
-                                    : null,
+                                axisTransition: axisTransition,
                                 repaint: _repaint,
                               ),
                               child: const SizedBox.expand(),
@@ -661,79 +666,6 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
             ),
         ],
       ),
-    );
-  }
-
-  /// 两条布局的 Y 轴刻度范围是否完全一致；一致时无需做刻度插值与重绘重建。
-  bool _sameYAxisRanges(ChartLayout a, ChartLayout b) {
-    if (a.yAxes.length != b.yAxes.length) {
-      return false;
-    }
-    for (int i = 0; i < a.yAxes.length; i++) {
-      final ValueAxisTicks ta = a.yAxes[i].ticks;
-      final ValueAxisTicks tb = b.yAxes[i].ticks;
-      if ((ta.min - tb.min).abs() > 1e-9 || (ta.max - tb.max).abs() > 1e-9) {
-        return false;
-      }
-    }
-    return true;
-  }
-
-  /// 新旧 Y 轴范围变化超过该比例时，刻度/网格线直接切到目标位置（不滑动、不交叉淡化），
-  /// 仅让系列与标签平滑移动到新比例；小变化仍使用完整平滑过渡。
-  static const double _instantTickRangeChangeThreshold = 0.3;
-
-  Set<int> _instantYAxisIndices(ChartLayout from, ChartLayout to) {
-    final Set<int> result = <int>{};
-    for (int i = 0; i < from.yAxes.length && i < to.yAxes.length; i++) {
-      final ValueAxisTicks oldTicks = from.yAxes[i].ticks;
-      final ValueAxisTicks newTicks = to.yAxes[i].ticks;
-      final double oldSpan = (oldTicks.max - oldTicks.min).abs();
-      final double newSpan = (newTicks.max - newTicks.min).abs();
-      final double denominator = math.max(math.max(oldSpan, newSpan), 1e-9);
-      final double delta = math.max(
-        (newTicks.min - oldTicks.min).abs(),
-        (newTicks.max - oldTicks.max).abs(),
-      );
-      if (delta / denominator > _instantTickRangeChangeThreshold) {
-        result.add(to.yAxes[i].axisIndex);
-      }
-    }
-    return result;
-  }
-
-  /// 按图例显隐进度 [t] 线性插值各 Y 轴的值域；X 轴与绘图区直接采用 [to] 的结果。
-  ChartLayout _interpolateAxisLayout(ChartLayout from, ChartLayout to, double t) {
-    final List<YAxisLayout> yAxes = <YAxisLayout>[
-      for (int i = 0; i < to.yAxes.length; i++)
-        _interpolateYAxisLayout(
-          i < from.yAxes.length ? from.yAxes[i] : to.yAxes[i],
-          to.yAxes[i],
-          t,
-        ),
-    ];
-    return ChartLayout(
-      size: to.size,
-      plotRect: to.plotRect,
-      xAxes: to.xAxes,
-      yAxes: yAxes,
-    );
-  }
-
-  YAxisLayout _interpolateYAxisLayout(YAxisLayout source, YAxisLayout target, double t) {
-    double lerpValue(double a, double b) => a.isFinite && b.isFinite ? a + (b - a) * t : (t < 0.5 ? a : b);
-    return YAxisLayout(
-      axisIndex: target.axisIndex,
-      position: target.position,
-      plotRect: target.plotRect,
-      ticks: ValueAxisTicks(
-        min: lerpValue(source.ticks.min, target.ticks.min),
-        max: lerpValue(source.ticks.max, target.ticks.max),
-        interval: target.ticks.interval,
-        values: target.ticks.values,
-      ),
-      labels: target.labels,
-      showSplitLine: target.showSplitLine,
     );
   }
 
@@ -922,13 +854,15 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
       key: const ValueKey<String>('fl_device_charts_tooltip'),
       child: child,
     );
-    final Widget content = option.tooltip.dismissMode == TooltipDismissMode.tapOutside
-        ? TapRegion(
-            behavior: HitTestBehavior.opaque,
-            onTapOutside: (PointerDownEvent event) => _hideTooltip(),
-            child: IgnorePointer(child: card),
-          )
-        : IgnorePointer(child: card);
+    // TapRegion 始终包住卡片：tapOutside 时监听外部按下隐藏 Tooltip；
+    // alwaysShow 时不监听外部点击，但卡片仍吸收点击，避免穿透到图表改选数据点。
+    final Widget content = TapRegion(
+      behavior: HitTestBehavior.opaque,
+      onTapOutside: option.tooltip.dismissMode == TooltipDismissMode.tapOutside
+          ? (PointerDownEvent event) => _hideTooltip()
+          : null,
+      child: IgnorePointer(child: card),
+    );
     return CustomSingleChildLayout(
       delegate: _TooltipLayoutDelegate(
         anchor: Offset(

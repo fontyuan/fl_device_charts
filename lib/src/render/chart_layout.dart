@@ -267,6 +267,7 @@ ChartLayout computeChartLayout({
     final ValueAxisOption axis = option.yAxes[j];
     final List<double> values = <double>[];
     final bool followVisibleSeries = option.yAxes.length == 1;
+    bool hasVisibleBoundSeries = false;
     for (int i = 0; i < option.series.length; i++) {
       if (followVisibleSeries && hiddenSeries.contains(i)) {
         continue;
@@ -275,15 +276,17 @@ ChartLayout computeChartLayout({
       if (series.yAxisIndex != j) {
         continue;
       }
+      hasVisibleBoundSeries = true;
       for (final num? value in series.data) {
         if (value != null && value.isFinite) {
           values.add(value.toDouble());
         }
       }
     }
-    // 该轴绑定的系列全部被图例隐藏时，回退到全部绑定系列的完整范围，
-    // 避免刻度从有意义的数值范围跌落到无意义的 0..1；没有绑定系列的空轴仍保持 0..1。
-    if (values.isEmpty) {
+    // 仅当该轴绑定的系列全部被图例隐藏时，回退到全部绑定系列的完整范围，
+    // 避免刻度从有意义的数值范围跌落到无意义的 0..1；可见系列只是没有有限值时
+    // 保持空轴 0..1，不借用隐藏系列的数据；没有绑定系列的空轴同样保持 0..1。
+    if (followVisibleSeries && !hasVisibleBoundSeries) {
       for (final SeriesOption series in option.series) {
         if (series.yAxisIndex != j) {
           continue;

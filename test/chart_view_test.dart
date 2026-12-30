@@ -412,6 +412,45 @@ void main() {
     expect(_painterOf(tester).activeIndices, <int?>[1]);
   });
 
+  testWidgets('alwaysShow tooltip card absorbs taps instead of selecting a new point',
+      (WidgetTester tester) async {
+    final ChartOption option = ChartOption(
+      xAxes: const <CategoryAxisOption>[
+        CategoryAxisOption(data: <String>['1', '2', '3', '4']),
+      ],
+      tooltip: TooltipOption(
+        dismissMode: TooltipDismissMode.alwaysShow,
+        builder: (BuildContext context, ChartTooltipData data) {
+          return SizedBox(
+            width: 200,
+            height: 100,
+            child: Center(child: Text('custom:${data.groups.single.index}')),
+          );
+        },
+      ),
+      series: const <SeriesOption>[
+        LineSeriesOption(name: 'L', data: <num>[10, 20, 30, 40]),
+      ],
+    );
+    await _pumpChart(tester, option);
+
+    final ChartPainter painter = _painterOf(tester);
+    final Offset origin = tester.getTopLeft(_chartCanvasFinder);
+    final Finder tooltip = find.byKey(const ValueKey<String>('fl_device_charts_tooltip'));
+    await tester.tapAt(origin + Offset(painter.layout.xOf(0, 0), painter.layout.plotRect.center.dy));
+    await tester.pump();
+    expect(tooltip, findsOneWidget);
+    expect(find.text('custom:0'), findsOneWidget);
+    expect(_painterOf(tester).activeIndices, <int?>[0]);
+
+    // 点击卡片中心：TapRegion 吸收点击，没有穿透到图表改选第 2 个类目。
+    await tester.tapAt(tester.getRect(tooltip).center);
+    await tester.pump();
+    expect(tooltip, findsOneWidget);
+    expect(find.text('custom:0'), findsOneWidget);
+    expect(_painterOf(tester).activeIndices, <int?>[0]);
+  });
+
   testWidgets('non-finite dataZoom values fall back to the full window in ChartView', (WidgetTester tester) async {
     const List<String> months = <String>['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'];
     ChartOption optionFor(double start, double end) {

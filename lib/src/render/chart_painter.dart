@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:fl_device_charts/src/model/chart_option.dart';
+import 'package:fl_device_charts/src/render/axis_transition.dart';
 import 'package:fl_device_charts/src/render/chart_layout.dart';
 import 'package:fl_device_charts/src/render/label_assembly.dart';
 import 'package:fl_device_charts/src/render/label_geometry.dart';
@@ -35,10 +36,7 @@ class ChartPainter extends CustomPainter {
     this.animation,
     this.fromData = const <List<num?>>[],
     this.visibility,
-    this.axisFromLayout,
-    this.axisTransition = 1,
-    this.immediateYAxisIndices = const <int>{},
-    this.axisTargetLayout,
+    this.axisTransition,
     super.repaint,
   });
 
@@ -82,18 +80,8 @@ class ChartPainter extends CustomPainter {
   /// 每个系列的显隐动画进度（0..1）；为 null 时全部视为 1。
   final List<double>? visibility;
 
-  /// 图例显隐动画期间 Y 轴刻度过渡的起始布局；为 null 或进度为 1 时不绘制过渡。
-  final ChartLayout? axisFromLayout;
-
-  /// Y 轴刻度过渡进度（0..1，已缓动）：0 为起始布局、1 为目标布局。
-  final double axisTransition;
-
-  /// 大跨度刻度变化（超过自适应阈值）的 Y 轴索引集合：这些轴的网格线与刻度标签
-  /// 直接固定在 [axisTargetLayout] 的最终位置，不随插值移动或淡入淡出；数据系列仍平滑缩放。
-  final Set<int> immediateYAxisIndices;
-
-  /// 刻度过渡的目标布局；仅当 [immediateYAxisIndices] 非空时用于固定绘制这些轴的刻度与网格线。
-  final ChartLayout? axisTargetLayout;
+  /// 图例显隐动画期间的 Y 轴刻度过渡配置；为 null、已完成或两端轴数不一致时按目标布局绘制。
+  final AxisTransition? axisTransition;
 
   double get _progress => animation?.value ?? 1.0;
 
@@ -125,18 +113,13 @@ class ChartPainter extends CustomPainter {
     if (!layout.isDrawable) {
       return;
     }
-    final ChartLayout? axisFrom = _hasAxisTransition ? axisFromLayout : null;
-    _paintGrid(canvas, axisFrom);
+    final AxisTransition? transition = axisTransition?.isActive == true ? axisTransition : null;
+    _paintGrid(canvas, transition);
     _paintSeries(canvas);
-    _paintYAxisLabels(canvas, axisFrom);
+    _paintYAxisLabels(canvas, transition);
     _paintXAxisLabels(canvas);
     _paintAxisNames(canvas);
     _paintCrosshair(canvas);
-  }
-
-  bool get _hasAxisTransition {
-    final ChartLayout? from = axisFromLayout;
-    return from != null && axisTransition < 1 && from.yAxes.length == layout.yAxes.length;
   }
 
   Color _withOpacity(Color color, double opacity) {
@@ -146,77 +129,57 @@ class ChartPainter extends CustomPainter {
     return color.withValues(alpha: color.a * opacity.clamp(0.0, 1.0));
   }
 
-  void _paintGrid(Canvas canvas, ChartLayout? axisFrom) {
-    if (axisFrom == null) {
-      final Paint paint = Paint()
-        ..color = gridColor
-        ..strokeWidth = 1
-        ..style = PaintingStyle.stroke;
+  void _paintGrid(Canvas canvas, AxisTransition? transition) {
+    if (transition == null) {
       for (final YAxisLayout axis in layout.yAxes) {
         if (!axis.showSplitLine) {
           continue;
         }
-        for (final YAxisLabelLayout label in axis.labels) {
-          canvas.drawLine(
-            Offset(layout.plotRect.left, label.y),
-            Offset(layout.plotRect.right, label.y),
-            paint,
-          );
-        }
+        _drawGridLines(canvas, axis, axis.labels, layout.plotRect, gridColor);
       }
       return;
     }
-    final double t = axisTransition.clamp(0.0, 1.0).toDouble();
-    final ChartLayout? target = axisTargetLayout;
+    final double t = transition.progress;
     for (final YAxisLayout axis in layout.yAxes) {
       if (!axis.showSplitLine) {
         continue;
       }
       final int axisIndex = axis.axisIndex;
-      if (immediateYAxisIndices.contains(axisIndex) &&
-          target != null &&
+      if (transition.immediateAxisIndices.contains(axisIndex) &&
           axisIndex >= 0 &&
-          axisIndex < target.yAxes.length) {
-        final YAxisLayout targetAxis = target.yAxes[axisIndex];
+          axisIndex < transition.to.yAxes.length) {
+        final YAxisLayout targetAxis = transition.to.yAxes[axisIndex];
         if (!targetAxis.showSplitLine) {
           continue;
         }
-        final Paint paint = Paint()
-          ..color = gridColor
-          ..strokeWidth = 1
-          ..style = PaintingStyle.stroke;
-        for (final YAxisLabelLayout label in targetAxis.labels) {
-          canvas.drawLine(
-            Offset(target.plotRect.left, label.y),
-            Offset(target.plotRect.right, label.y),
-            paint,
-          );
-        }
+        // 大跨度轴：网格线直接固定在目标布局位置，不滑动也不淡出。
+        _drawGridLines(canvas, targetAxis, targetAxis.labels, transition.to.plotRect, gridColor);
         continue;
       }
-      if (axisIndex >= 0 && axisIndex < axisFrom.yAxes.length) {
-        _paintGridSet(
+      if (axisIndex >= 0 && axisIndex < transition.from.yAxes.length) {
+        _drawGridLines(
           canvas,
           axis,
-          axisFrom.yAxes[axisIndex].labels,
+          transition.from.yAxes[axisIndex].labels,
+          layout.plotRect,
           _withOpacity(gridColor, 1 - t),
-          skipOpacity: t >= 1,
         );
       }
       if (t > 0) {
-        _paintGridSet(canvas, axis, axis.labels, _withOpacity(gridColor, t));
+        _drawGridLines(canvas, axis, axis.labels, layout.plotRect, _withOpacity(gridColor, t));
       }
     }
   }
 
-  void _paintGridSet(
+  /// 按给定轴映射与透明度绘制一组水平网格线（每组只构造一次 Paint）。
+  void _drawGridLines(
     Canvas canvas,
     YAxisLayout axis,
     List<YAxisLabelLayout> labels,
-    Color color, {
-    bool skipOpacity = false,
-  }) {
-    if (skipOpacity || color.a <= 0.001) {
+    Rect plotRect,
+    Color color,
+  ) {
+    if (color.a <= 0.001) {
       return;
     }
     final Paint paint = Paint()
@@ -225,10 +188,10 @@ class ChartPainter extends CustomPainter {
       ..style = PaintingStyle.stroke;
     for (final YAxisLabelLayout label in labels) {
       final double y = axis.yOf(label.value);
-      if (y < layout.plotRect.top - 0.5 || y > layout.plotRect.bottom + 0.5) {
+      if (y < plotRect.top - 0.5 || y > plotRect.bottom + 0.5) {
         continue;
       }
-      canvas.drawLine(Offset(layout.plotRect.left, y), Offset(layout.plotRect.right, y), paint);
+      canvas.drawLine(Offset(plotRect.left, y), Offset(plotRect.right, y), paint);
     }
   }
 
@@ -526,24 +489,22 @@ class ChartPainter extends CustomPainter {
     }
   }
 
-  void _paintYAxisLabels(Canvas canvas, ChartLayout? axisFrom) {
-    if (axisFrom == null) {
+  void _paintYAxisLabels(Canvas canvas, AxisTransition? transition) {
+    if (transition == null) {
       for (int i = 0; i < layout.yAxes.length; i++) {
         _paintYAxisLabelsFor(canvas, layout, i, layout.yAxes[i].labels, 1);
       }
       return;
     }
-    final double t = axisTransition.clamp(0.0, 1.0).toDouble();
-    final ChartLayout? target = axisTargetLayout;
+    final double t = transition.progress;
     for (int i = 0; i < layout.yAxes.length; i++) {
-      if (immediateYAxisIndices.contains(i) &&
-          target != null &&
-          i < target.yAxes.length) {
-        _paintYAxisLabelsFor(canvas, target, i, target.yAxes[i].labels, 1);
+      if (transition.immediateAxisIndices.contains(i) && i < transition.to.yAxes.length) {
+        // 大跨度轴：刻度标签使用目标布局的固定位置与完整不透明度。
+        _paintYAxisLabelsFor(canvas, transition.to, i, transition.to.yAxes[i].labels, 1);
         continue;
       }
-      if (t < 1 && i < axisFrom.yAxes.length) {
-        _paintYAxisLabelsFor(canvas, layout, i, axisFrom.yAxes[i].labels, 1 - t);
+      if (t < 1 && i < transition.from.yAxes.length) {
+        _paintYAxisLabelsFor(canvas, layout, i, transition.from.yAxes[i].labels, 1 - t);
       }
       if (t > 0) {
         _paintYAxisLabelsFor(canvas, layout, i, layout.yAxes[i].labels, t);
@@ -711,10 +672,7 @@ class ChartPainter extends CustomPainter {
         oldDelegate.animation != animation ||
         !identical(oldDelegate.fromData, fromData) ||
         !identical(oldDelegate.visibility, visibility) ||
-        oldDelegate.axisFromLayout != axisFromLayout ||
-        oldDelegate.axisTransition != axisTransition ||
-        !setEquals(oldDelegate.immediateYAxisIndices, immediateYAxisIndices) ||
-        oldDelegate.axisTargetLayout != axisTargetLayout;
+        oldDelegate.axisTransition != axisTransition;
   }
 }
 
