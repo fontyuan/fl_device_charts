@@ -184,7 +184,7 @@ Axis rules:
 - `xAxes` and `yAxes` must each contain 1 or 2 axes; if both resolve to the same side (for example both explicitly `bottom`) an `ArgumentError` is thrown.
 - When `position` is omitted, index 0 is `bottom` for X / `left` for Y, and index 1 takes the opposite side of the resolved index-0 position.
 - Each Y axis computes ticks and range from the series bound to it (`yAxisIndex`); if **any bar series is bound to that axis** (even when hidden by the legend), the auto range keeps the zero baseline. **With one Y axis**, visible series determine the range, so ticks/labels rescale on legend toggles; if every bound series is hidden, the axis falls back to the full range of all bound series instead of `0..1` (an axis with no bound series keeps `0..1`). Hiding a bar series therefore never drops the axis to a non-zero minimum such as 100. **With two Y axes**, both axes always use all their bound series regardless of legend visibility, so ticks/ranges stay fixed while series fade. The two Y axes are not forced to align ticks.
-- **Auto headroom**: when `min` / `max` are omitted on a line-only value axis (no bar series bound to that axis and at least one finite value), any side where the data extremum lands exactly on the auto tick bound is extended outward by one tick interval, so the highest/lowest line and its symbols do not sit on the plot edge. Explicit `min` / `max` and zero-including axes are not padded (the tallest bar may still touch the top tick).
+- **Auto headroom**: whenever an auto bound (`min` / `max` omitted) lands exactly on a data extremum, that side is extended outward by one tick interval so the highest/lowest line, symbols, data labels and bars are not cut off at the plot edge. This also applies to combo/bar axes that include zero (e.g. data up to 200 gets ticks `0..250`, keeping the peak symbol inside the plot). The zero-inclusive positive floor stays at `0` (it is never extended below zero). Explicit `min` / `max` bounds are not padded.
 - Every value Y axis draws its own `splitLine` by default and can opt out with `SplitLineOption(show: false)`. Category X axes have no `splitLine` and draw no vertical grid lines.
 - Every X axis has its own `data` and band width; all X axes share the same `dataZoom` ratio, converted to each axis's category count. An X axis with empty `data` is valid and draws no points, bars, labels or highlights.
 
@@ -623,7 +623,7 @@ Every public class and field has Chinese dartdoc comments visible on hover in yo
 - Chart types: line / bar / combination only — no pie, radar, scatter, candlestick, etc.
 - No stacked bars, stacked areas, `markLine` or `markPoint`.
 - Axis count: at most 2 X axes (bottom / top) and 2 Y axes (left / right); no further axes, axis `offset` or X axis names; conflicting positions throw `ArgumentError`.
-- The two Y axes are not forced to align ticks: each value axis draws its own `splitLine` (can be turned off per axis), with no automatic grid alignment. Auto headroom is added only for line-only axes; bars/zero-including axes are not padded.
+- The two Y axes are not forced to align ticks: each value axis draws its own `splitLine` (can be turned off per axis), with no automatic grid alignment. Auto headroom extends auto bounds that land exactly on extrema (including zero-inclusive axes at the top); explicit min/max bounds are not padded.
 - The two X axes are independent category axes: when their category counts differ, data points do not align; there is no shared-position dual-label axis mode. A tap selects only one X axis at a time (the hit series' axis, otherwise the axis with the nearest category center), so only one axisPointer and Tooltip group are shown.
 - No series tap callbacks (`onTap` etc.) and no image export.
 - The entry animation grows values from 0; it is not a left-to-right line tracing animation.
@@ -662,7 +662,7 @@ Every public class and field has Chinese dartdoc comments visible on hover in yo
 ```bash
 flutter pub get             # use flutter pub get --offline if your mirror is restricted
 flutter analyze             # expected: No issues found!
-flutter test                # currently 97 tests: algorithms, layout, dual axes, labels, symbols, zIndex, interaction
+flutter test                # currently 98 tests: algorithms, layout, dual axes, labels, symbols, zIndex, interaction
 
 cd example
 flutter pub get
