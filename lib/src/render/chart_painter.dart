@@ -114,9 +114,10 @@ class ChartPainter extends CustomPainter {
       return;
     }
     final AxisTransition? transition = axisTransition?.isActive == true ? axisTransition : null;
-    _paintGrid(canvas, transition);
+    final Map<int, List<AxisTickLayer>>? tickLayers = transition?.visualLayers;
+    _paintGrid(canvas, tickLayers);
     _paintSeries(canvas);
-    _paintYAxisLabels(canvas, transition);
+    _paintYAxisLabels(canvas, tickLayers);
     _paintXAxisLabels(canvas);
     _paintAxisNames(canvas);
     _paintCrosshair(canvas);
@@ -129,8 +130,8 @@ class ChartPainter extends CustomPainter {
     return color.withValues(alpha: color.a * opacity.clamp(0.0, 1.0));
   }
 
-  void _paintGrid(Canvas canvas, AxisTransition? transition) {
-    if (transition == null) {
+  void _paintGrid(Canvas canvas, Map<int, List<AxisTickLayer>>? tickLayers) {
+    if (tickLayers == null) {
       for (final YAxisLayout axis in layout.yAxes) {
         if (!axis.showSplitLine) {
           continue;
@@ -139,34 +140,20 @@ class ChartPainter extends CustomPainter {
       }
       return;
     }
-    final double t = transition.progress;
-    for (final YAxisLayout axis in layout.yAxes) {
-      if (!axis.showSplitLine) {
-        continue;
-      }
-      final int axisIndex = axis.axisIndex;
-      if (transition.immediateAxisIndices.contains(axisIndex) &&
-          axisIndex >= 0 &&
-          axisIndex < transition.to.yAxes.length) {
-        final YAxisLayout targetAxis = transition.to.yAxes[axisIndex];
-        if (!targetAxis.showSplitLine) {
+    for (int i = 0; i < layout.yAxes.length; i++) {
+      final List<AxisTickLayer> layers = tickLayers[i] ?? const <AxisTickLayer>[];
+      for (final AxisTickLayer layer in layers) {
+        final YAxisLayout layerAxis = layer.layout.yAxes[i];
+        if (!layerAxis.showSplitLine) {
           continue;
         }
-        // 大跨度轴：网格线直接固定在目标布局位置，不滑动也不淡出。
-        _drawGridLines(canvas, targetAxis, targetAxis.labels, transition.to.plotRect, gridColor);
-        continue;
-      }
-      if (axisIndex >= 0 && axisIndex < transition.from.yAxes.length) {
         _drawGridLines(
           canvas,
-          axis,
-          transition.from.yAxes[axisIndex].labels,
-          layout.plotRect,
-          _withOpacity(gridColor, 1 - t),
+          layerAxis,
+          layer.labels,
+          layer.layout.plotRect,
+          _withOpacity(gridColor, layer.opacity),
         );
-      }
-      if (t > 0) {
-        _drawGridLines(canvas, axis, axis.labels, layout.plotRect, _withOpacity(gridColor, t));
       }
     }
   }
@@ -489,25 +476,17 @@ class ChartPainter extends CustomPainter {
     }
   }
 
-  void _paintYAxisLabels(Canvas canvas, AxisTransition? transition) {
-    if (transition == null) {
+  void _paintYAxisLabels(Canvas canvas, Map<int, List<AxisTickLayer>>? tickLayers) {
+    if (tickLayers == null) {
       for (int i = 0; i < layout.yAxes.length; i++) {
         _paintYAxisLabelsFor(canvas, layout, i, layout.yAxes[i].labels, 1);
       }
       return;
     }
-    final double t = transition.progress;
     for (int i = 0; i < layout.yAxes.length; i++) {
-      if (transition.immediateAxisIndices.contains(i) && i < transition.to.yAxes.length) {
-        // 大跨度轴：刻度标签使用目标布局的固定位置与完整不透明度。
-        _paintYAxisLabelsFor(canvas, transition.to, i, transition.to.yAxes[i].labels, 1);
-        continue;
-      }
-      if (t < 1 && i < transition.from.yAxes.length) {
-        _paintYAxisLabelsFor(canvas, layout, i, transition.from.yAxes[i].labels, 1 - t);
-      }
-      if (t > 0) {
-        _paintYAxisLabelsFor(canvas, layout, i, layout.yAxes[i].labels, t);
+      final List<AxisTickLayer> layers = tickLayers[i] ?? const <AxisTickLayer>[];
+      for (final AxisTickLayer layer in layers) {
+        _paintYAxisLabelsFor(canvas, layer.layout, i, layer.labels, layer.opacity);
       }
     }
   }

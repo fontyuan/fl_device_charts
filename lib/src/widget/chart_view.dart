@@ -92,6 +92,12 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
   /// 最近一帧实际渲染的 layout（含刻度插值结果），供连续图例切换续接使用。
   ChartLayout? _lastVisualLayout;
 
+  /// 连续切换图例时承接的上一帧可见刻度层（含即时固定刻度与淡入淡出透明度）。
+  Map<int, List<AxisTickLayer>>? _axisTransitionVisualFrom;
+
+  /// 最近一帧实际渲染的 AxisTransition，用于中途切换时捕获其当前可见刻度层。
+  AxisTransition? _lastRenderedAxisTransition;
+
   @override
   void initState() {
     super.initState();
@@ -215,12 +221,16 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
     if (status != AnimationStatus.completed) {
       return;
     }
-    if (_axisTransitionFromHidden == null && _axisTransitionFromLayout == null) {
+    if (_axisTransitionFromHidden == null &&
+        _axisTransitionFromLayout == null &&
+        _axisTransitionVisualFrom == null) {
       return;
     }
     setState(() {
       _axisTransitionFromHidden = null;
       _axisTransitionFromLayout = null;
+      _axisTransitionVisualFrom = null;
+      _lastRenderedAxisTransition = null;
     });
   }
 
@@ -298,14 +308,18 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
       if (widget.legendAnimationDuration > Duration.zero) {
         if (_axisController.isAnimating && _lastVisualLayout != null) {
           _axisTransitionFromLayout = _lastVisualLayout;
+          _axisTransitionVisualFrom = _lastRenderedAxisTransition?.captureVisualState();
           _axisTransitionFromHidden = null;
         } else {
           _axisTransitionFromLayout = null;
+          _axisTransitionVisualFrom = null;
           _axisTransitionFromHidden = _hiddenSeries;
         }
       } else {
         _axisTransitionFromHidden = null;
         _axisTransitionFromLayout = null;
+        _axisTransitionVisualFrom = null;
+        _lastRenderedAxisTransition = null;
       }
       _hiddenSeries = next;
     });
@@ -562,15 +576,23 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
                         AxisTransition.hasDifferentYAxisRanges(rawFromLayout, targetLayout)
                     ? rawFromLayout
                     : null;
+                final Map<int, List<AxisTickLayer>>? visualFrom =
+                    fromLayout != null ? _axisTransitionVisualFrom : null;
 
                 Widget buildStack(double progress) {
                   final double t = progress.clamp(0.0, 1.0).toDouble();
                   final AxisTransition? axisTransition =
                       fromLayout != null && t < 1
-                          ? AxisTransition(from: fromLayout, to: targetLayout, progress: t)
+                          ? AxisTransition(
+                              from: fromLayout,
+                              to: targetLayout,
+                              progress: t,
+                              visualFrom: visualFrom,
+                            )
                           : null;
                   final ChartLayout layout = axisTransition?.currentLayout ?? targetLayout;
                   _lastVisualLayout = layout;
+                  _lastRenderedAxisTransition = axisTransition;
                   final List<int?> activeIndices =
                       option.tooltip.show ? _activeIndices : const <int?>[];
                   final ChartTooltipData? tooltipData = option.tooltip.show && layout.isDrawable

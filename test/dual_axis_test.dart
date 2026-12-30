@@ -80,8 +80,16 @@ ChartPainter _painterOf(WidgetTester tester) {
   return tester.widget<CustomPaint>(_canvasFinder).painter! as ChartPainter;
 }
 
+class _RecordedGridLine {
+  const _RecordedGridLine(this.y, this.alpha);
+
+  final double y;
+  final double alpha;
+}
+
 class _LabelRecordingCanvas implements Canvas {
   final List<Offset> paragraphOffsets = <Offset>[];
+  final List<_RecordedGridLine> gridLines = <_RecordedGridLine>[];
 
   @override
   void drawParagraph(Paragraph paragraph, Offset offset) {
@@ -89,7 +97,20 @@ class _LabelRecordingCanvas implements Canvas {
   }
 
   @override
+  void drawLine(Offset p1, Offset p2, Paint paint) {
+    if ((p1.dy - p2.dy).abs() < 1e-6 && (p1.dx - p2.dx).abs() > 1e-6) {
+      gridLines.add(_RecordedGridLine(p1.dy, paint.color.a));
+    }
+  }
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+List<_RecordedGridLine> _gridLinesOf(ChartPainter painter) {
+  final _LabelRecordingCanvas canvas = _LabelRecordingCanvas();
+  painter.paint(canvas, painter.layout.size);
+  return canvas.gridLines;
 }
 
 Future<void> _pump(
@@ -663,6 +684,10 @@ void main() {
       expect(beforeSecondTap.axisTransition!.immediateAxisIndices, isEmpty);
       expect(midMax, greaterThan(400));
       expect(midMax, lessThan(initialMax));
+      final List<_RecordedGridLine> linesBeforeInterrupt = _gridLinesOf(beforeSecondTap);
+      expect(linesBeforeInterrupt, isNotEmpty);
+      // 中断前已是旧/新刻度的交叉淡化状态，存在半透明网格层。
+      expect(linesBeforeInterrupt.any((_RecordedGridLine line) => line.alpha < 0.999), isTrue);
 
       // 中途再次点击恢复高值系列：下一帧必须从当前插值值域续接，而不是跳回 500 或 400。
       await tester.tap(find.byKey(const ValueKey<String>('fl_device_charts_legend_1')));
@@ -670,10 +695,18 @@ void main() {
       final ChartPainter afterSecondTap = _painterOf(tester);
       expect(afterSecondTap.axisTransition, isNotNull);
       expect(afterSecondTap.axisTransition!.progress, 0);
+      expect(afterSecondTap.axisTransition!.hasCapturedVisual, isTrue);
       expect(afterSecondTap.axisTransition!.from.yAxes.single.ticks.max, closeTo(midMax, 1e-9));
       expect(afterSecondTap.layout.yAxes.single.ticks.max, closeTo(midMax, 1e-9));
       expect(afterSecondTap.axisTransition!.to.yAxes.single.ticks.max, initialMax);
       expect(afterSecondTap.axisTransition!.immediateAxisIndices, isEmpty);
+      // 绘制层同样续接：旧/新刻度集、位置与各自透明度在下一帧必须和中断前完全一致。
+      final List<_RecordedGridLine> linesAfterInterrupt = _gridLinesOf(afterSecondTap);
+      expect(linesAfterInterrupt.length, linesBeforeInterrupt.length);
+      for (int i = 0; i < linesBeforeInterrupt.length; i++) {
+        expect(linesAfterInterrupt[i].y, closeTo(linesBeforeInterrupt[i].y, 1e-6));
+        expect(linesAfterInterrupt[i].alpha, closeTo(linesBeforeInterrupt[i].alpha, 1e-5));
+      }
 
       await tester.pump(const Duration(milliseconds: 50));
       final double resumedMax = _painterOf(tester).layout.yAxes.single.ticks.max;
@@ -684,6 +717,107 @@ void main() {
       final ChartPainter done = _painterOf(tester);
       expect(done.axisTransition, isNull);
       expect(done.layout.yAxes.single.ticks.max, initialMax);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('interrupting an immediate tick switch crossfades from the last painted grid',
+        (WidgetTester tester) async {
+      // 维护者复现用例：隐藏高值系列触发大跨度即时刻度切换，150ms 后中途恢复高值系列。
+      const ChartOption option = ChartOption(
+        xAxes: <CategoryAxisOption>[
+          CategoryAxisOption(data: <String>['一', '二']),
+        ],
+        series: <SeriesOption>[
+          LineSeriesOption(name: '低', data: <num>[100, 120]),
+          LineSeriesOption(name: '高', data: <num>[500, 550]),
+        ],
+      );
+      await _pump(
+        tester,
+        option,
+        legendAnimationDuration: const Duration(milliseconds: 200),
+      );
+      final double initialMax = _painterOf(tester).layout.yAxes.single.ticks.max;
+
+      await tester.tap(find.byKey(const ValueKey<String>('fl_device_charts_legend_1')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
+      final ChartPainter beforeInterrupt = _painterOf(tester);
+      expect(beforeInterrupt.axisTransition, isNotNull);
+      expect(beforeInterrupt.axisTransition!.immediateAxisIndices, contains(0));
+      expect(beforeInterrupt.axisTransition!.to.yAxes.single.ticks.max, lessThan(initialMax));
+      final double lowTargetMax = beforeInterrupt.axisTransition!.to.yAxes.single.ticks.max;
+      final List<_RecordedGridLine> fixedLines = _gridLinesOf(beforeInterrupt);
+      expect(fixedLines, isNotEmpty);
+      final _RecordedGridLine fixedTopLine =
+          fixedLines.reduce((_RecordedGridLine a, _RecordedGridLine b) => a.y < b.y ? a : b);
+
+      // 中途恢复高值系列：数据映射从当前插值值域续接，新过渡本身属于平滑范围变化。
+      await tester.tap(find.byKey(const ValueKey<String>('fl_device_charts_legend_1')));
+      await tester.pump();
+      final ChartPainter afterInterrupt = _painterOf(tester);
+      expect(afterInterrupt.axisTransition, isNotNull);
+      expect(afterInterrupt.axisTransition!.progress, 0);
+      expect(afterInterrupt.axisTransition!.immediateAxisIndices, isEmpty);
+      expect(afterInterrupt.axisTransition!.hasCapturedVisual, isTrue);
+      expect(
+        afterInterrupt.layout.yAxes.single.ticks.max,
+        closeTo(beforeInterrupt.layout.yAxes.single.ticks.max, 1e-9),
+      );
+      // 首帧必须保留上一帧固定在目标位置的即时刻度/网格，不能直接套用新平滑过渡的旧刻度层。
+      final List<_RecordedGridLine> afterLines = _gridLinesOf(afterInterrupt);
+      expect(afterLines.length, fixedLines.length);
+      for (int i = 0; i < fixedLines.length; i++) {
+        expect(afterLines[i].y, closeTo(fixedLines[i].y, 1e-6));
+        expect(afterLines[i].alpha, closeTo(fixedLines[i].alpha, 1e-5));
+      }
+
+      // 后续帧：上一帧固定刻度原位淡出（位置不变、透明度下降），新目标刻度平滑淡入。
+      await tester.pump(const Duration(milliseconds: 50));
+      final ChartPainter resumed = _painterOf(tester);
+      final List<_RecordedGridLine> resumedLines = _gridLinesOf(resumed);
+      final List<_RecordedGridLine> fadingTop = resumedLines
+          .where((_RecordedGridLine line) => (line.y - fixedTopLine.y).abs() < 1e-6)
+          .toList();
+      expect(fadingTop, isNotEmpty);
+      expect(fadingTop.first.alpha, lessThan(fixedTopLine.alpha));
+      expect(fadingTop.first.alpha, greaterThan(0));
+
+      // 第三段：在平滑过渡尚未结束时再次隐藏高值系列，目标重新变为大跨度即时切换；
+      // 新过渡仍必须从上一帧的多层可见刻度续接，首帧不跳变。
+      await tester.tap(find.byKey(const ValueKey<String>('fl_device_charts_legend_1')));
+      await tester.pump();
+      final ChartPainter afterThirdTap = _painterOf(tester);
+      expect(afterThirdTap.axisTransition, isNotNull);
+      expect(afterThirdTap.axisTransition!.progress, 0);
+      expect(afterThirdTap.axisTransition!.immediateAxisIndices, contains(0));
+      expect(afterThirdTap.axisTransition!.hasCapturedVisual, isTrue);
+      final List<_RecordedGridLine> thirdLines = _gridLinesOf(afterThirdTap);
+      expect(thirdLines.length, resumedLines.length);
+      for (int i = 0; i < resumedLines.length; i++) {
+        expect(thirdLines[i].y, closeTo(resumedLines[i].y, 1e-6));
+        expect(thirdLines[i].alpha, closeTo(resumedLines[i].alpha, 1e-5));
+      }
+
+      await tester.pumpAndSettle();
+      final ChartPainter done = _painterOf(tester);
+      expect(done.axisTransition, isNull);
+      expect(done.layout.yAxes.single.ticks.max, lowTargetMax);
+      final List<_RecordedGridLine> finalLines = _gridLinesOf(done);
+      expect(finalLines, isNotEmpty);
+      // 收尾后只剩最终目标的一层网格，顶部刻度回到绘图区顶边且不透明度完整。
+      expect(
+        finalLines
+            .where((_RecordedGridLine line) => (line.y - fixedTopLine.y).abs() < 1e-6)
+            .length,
+        1,
+      );
+      expect(
+        finalLines
+            .firstWhere((_RecordedGridLine line) => (line.y - fixedTopLine.y).abs() < 1e-6)
+            .alpha,
+        closeTo(fixedTopLine.alpha, 1e-5),
+      );
       expect(tester.takeException(), isNull);
     });
 
