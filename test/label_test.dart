@@ -324,12 +324,13 @@ void main() {
 
     await _pump(tester, optionFor(const LabelOption()));
     final _RecordingCanvas off = _paint(_painterOf(tester));
-    expect(off.count(#drawRRect), 2);
+    // 两根非零直角柱合并为一次 drawRawPoints 批量绘制，不再逐根 drawRRect。
+    expect(off.count(#drawRawPoints), 1);
     final int paragraphsOff = off.count(#drawParagraph);
 
     await _pump(tester, optionFor(const LabelOption(show: true)));
     final _RecordingCanvas on = _paint(_painterOf(tester));
-    expect(on.count(#drawRRect), 2);
+    expect(on.count(#drawRawPoints), 1);
     expect(on.count(#drawParagraph) - paragraphsOff, 3);
   });
 }

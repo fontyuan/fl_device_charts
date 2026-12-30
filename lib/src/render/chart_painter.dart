@@ -1,10 +1,13 @@
 import 'dart:math' as math;
+import 'dart:ui' show PointMode;
 
 import 'package:fl_device_charts/src/model/chart_option.dart';
 import 'package:fl_device_charts/src/render/axis_transition.dart';
+import 'package:fl_device_charts/src/render/bar_geometry.dart';
 import 'package:fl_device_charts/src/render/chart_layout.dart';
 import 'package:fl_device_charts/src/render/label_assembly.dart';
 import 'package:fl_device_charts/src/render/label_geometry.dart';
+import 'package:fl_device_charts/src/render/large_data.dart';
 import 'package:fl_device_charts/src/render/series_order.dart';
 import 'package:fl_device_charts/src/render/shape_geometry.dart';
 import 'package:flutter/foundation.dart';
@@ -309,44 +312,19 @@ class ChartPainter extends CustomPainter {
     XAxisLayout xAxis,
     YAxisLayout yAxis,
   ) {
-    final int length = math.min(xAxis.totalCount, series.data.length);
-    if (length <= 0 || xAxis.visibleCount <= 0) {
+    final _LineGeometry? geometry = _lineGeometryFor(series, seriesIndex, xAxis, yAxis);
+    if (geometry == null) {
       return;
     }
-    // 仅遍历所绑 X 轴的可见窗口；向两侧多取至多 1 个相邻锚点让折线延伸到绘图区边缘（由 clipRect 裁剪）。
-    final int start = math.max(0, xAxis.firstIndex - 1);
-    final int end = math.min(length - 1, xAxis.lastIndex + 1);
-    if (start > end) {
-      return;
-    }
-    final List<List<Offset>> segments = <List<Offset>>[];
-    final List<Offset> symbols = <Offset>[];
-    List<Offset> current = <Offset>[];
-
-    for (int i = start; i <= end; i++) {
-      final double? value = _animatedValue(seriesIndex, i);
-      if (value == null) {
-        if (current.isNotEmpty) {
-          segments.add(current);
-          current = <Offset>[];
-        }
-        continue;
-      }
-      final Offset point = Offset(xAxis.xOf(i), yAxis.yOf(value));
-      current.add(point);
-      if (xAxis.isVisible(i)) {
-        symbols.add(point);
-      }
-    }
-    if (current.isNotEmpty) {
-      segments.add(current);
-    }
-    if (segments.isEmpty) {
-      return;
-    }
+    final List<List<Offset>> segments = geometry.segments;
 
     if (series.area) {
-      _paintArea(canvas, segments, color, series.smooth, yAxis);
+      final Paint areaPaint = Paint()
+        ..color = color.withValues(alpha: color.a * 0.14)
+        ..style = PaintingStyle.fill;
+      for (final Path path in geometry.areaPaths) {
+        canvas.drawPath(path, areaPaint);
+      }
     }
 
     final Paint linePaint = Paint()
@@ -355,23 +333,144 @@ class ChartPainter extends CustomPainter {
       ..strokeWidth = series.lineWidth
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
-    for (final List<Offset> segment in segments) {
+    for (int i = 0; i < segments.length; i++) {
+      final List<Offset> segment = segments[i];
       if (segment.length == 1) {
         if (!series.showSymbol) {
           canvas.drawCircle(segment.first, series.lineWidth, Paint()..color = color);
         }
         continue;
       }
-      canvas.drawPath(_buildLinePath(segment, smooth: series.smooth), linePaint);
+      canvas.drawPath(geometry.linePaths[i], linePaint);
     }
 
-    if (series.showSymbol) {
+    if (geometry.drawSymbols) {
       final Paint symbolPaint = Paint()..color = color;
       final LegendIconShape shape = series.symbolShape ?? LegendIconShape.circle;
-      for (final Offset point in symbols) {
+      for (final Offset point in geometry.symbols) {
         _paintSymbol(canvas, point, series.symbolSize, shape, symbolPaint);
       }
     }
+  }
+
+  /// 计算（或复用缓存的）折线可见几何。
+  ///
+  /// 采样结果只取决于 option、当前 layout、动画进度与 fromData，不依赖
+  /// activeIndices / 显隐颜色等因素；指针拖动导致的高频重建会命中缓存，
+  /// 避免每次移动都重新扫描 10 万点并分配采样对象。
+  _LineGeometry? _lineGeometryFor(
+    LineSeriesOption series,
+    int seriesIndex,
+    XAxisLayout xAxis,
+    YAxisLayout yAxis,
+  ) {
+    final double progress = _progress;
+    final _LineGeometryCache? cached = _lineGeometryCaches[option];
+    if (cached != null &&
+        identical(cached.layout, layout) &&
+        cached.seriesIndex == seriesIndex &&
+        cached.progress == progress &&
+        identical(cached.fromData, fromData) &&
+        cached.geometry != null) {
+      return cached.geometry;
+    }
+    final int length = math.min(xAxis.totalCount, series.data.length);
+    if (length <= 0 || xAxis.visibleCount <= 0) {
+      return null;
+    }
+    // 仅遍历所绑 X 轴的可见窗口；向两侧多取至多 1 个相邻锚点让折线延伸到绘图区边缘（由 clipRect 裁剪）。
+    final int start = math.max(0, xAxis.firstIndex - 1);
+    final int end = math.min(length - 1, xAxis.lastIndex + 1);
+    if (start > end) {
+      return null;
+    }
+    final double plotLeft = layout.plotRect.left;
+    final double plotWidth = layout.plotRect.width;
+    final List<List<LineSamplePoint>> rawSegments = <List<LineSamplePoint>>[];
+    List<LineSamplePoint> current = <LineSamplePoint>[];
+    int visibleFiniteCount = 0;
+
+    for (int i = start; i <= end; i++) {
+      final double? value = _animatedValue(seriesIndex, i);
+      if (value == null) {
+        if (current.isNotEmpty) {
+          rawSegments.add(current);
+          current = <LineSamplePoint>[];
+        }
+        continue;
+      }
+      if (i >= xAxis.firstIndex && i <= xAxis.lastIndex) {
+        visibleFiniteCount++;
+      }
+      current.add(LineSamplePoint(index: i, x: xAxis.xOf(i), value: value));
+    }
+    if (current.isNotEmpty) {
+      rawSegments.add(current);
+    }
+    if (rawSegments.isEmpty) {
+      return null;
+    }
+    final List<List<LineSamplePoint>> sampledSegments = sampleLineSegments(
+      segments: rawSegments,
+      mode: series.sampling,
+      plotLeft: plotLeft,
+      plotWidth: plotWidth,
+      visibleFinitePointCount: visibleFiniteCount,
+    );
+    final List<List<Offset>> segments = <List<Offset>>[
+      for (final List<LineSamplePoint> segment in sampledSegments)
+        <Offset>[
+          for (final LineSamplePoint point in segment) Offset(point.x, yAxis.yOf(point.value)),
+        ],
+    ];
+    final bool highDensity = plotWidth > 0 && visibleFiniteCount > 2 * plotWidth;
+    final bool drawSymbols = series.showSymbol && !highDensity;
+    final List<Offset> symbols = <Offset>[];
+    if (drawSymbols) {
+      for (final List<LineSamplePoint> segment in sampledSegments) {
+        for (final LineSamplePoint point in segment) {
+          if (xAxis.isVisible(point.index)) {
+            symbols.add(Offset(point.x, yAxis.yOf(point.value)));
+          }
+        }
+      }
+    }
+    final List<Path> linePaths = <Path>[
+      for (final List<Offset> segment in segments)
+        segment.length >= 2 ? _buildLinePath(segment, smooth: series.smooth) : Path(),
+    ];
+    final List<Path> areaPaths = <Path>[];
+    if (series.area) {
+      final double zeroY = yAxis.yOf(0).clamp(layout.plotRect.top, layout.plotRect.bottom).toDouble();
+      for (final List<Offset> segment in segments) {
+        if (segment.length < 2) {
+          continue;
+        }
+        final Path path = _buildLinePath(segment, smooth: series.smooth)
+          ..lineTo(segment.last.dx, zeroY)
+          ..lineTo(segment.first.dx, zeroY)
+          ..close();
+        areaPaths.add(path);
+      }
+    }
+    final _LineGeometry geometry = _LineGeometry(
+      segments: segments,
+      symbols: symbols,
+      drawSymbols: drawSymbols,
+      linePaths: linePaths,
+      areaPaths: areaPaths,
+    );
+    final _LineGeometryCache cache = cached ?? _LineGeometryCache();
+    cache
+      ..layout = layout
+      ..seriesIndex = seriesIndex
+      ..progress = progress
+      ..fromData = fromData
+      ..geometry = geometry;
+    if (cached == null) {
+      _lineGeometryCaches[option] = cache;
+    }
+    return geometry;
   }
 
   /// 绘制折线数据点：外接正方形以 [center] 为中心、边长 [size] 实心填充。
@@ -382,24 +481,6 @@ class ChartPainter extends CustomPainter {
       shape,
       paint,
     );
-  }
-
-  void _paintArea(Canvas canvas, List<List<Offset>> segments, Color color, bool smooth, YAxisLayout yAxis) {
-    final Paint paint = Paint()
-      ..color = color.withValues(alpha: color.a * 0.14)
-      ..style = PaintingStyle.fill;
-    final double zeroY = yAxis.yOf(0).clamp(layout.plotRect.top, layout.plotRect.bottom).toDouble();
-    for (final List<Offset> segment in segments) {
-      if (segment.length < 2) {
-        continue;
-      }
-      final Path path = _buildLinePath(segment, smooth: smooth);
-      path
-        ..lineTo(segment.last.dx, zeroY)
-        ..lineTo(segment.first.dx, zeroY)
-        ..close();
-      canvas.drawPath(path, paint);
-    }
   }
 
   Path _buildLinePath(List<Offset> points, {required bool smooth}) {
@@ -442,6 +523,9 @@ class ChartPainter extends CustomPainter {
       ..style = PaintingStyle.fill;
     final int start = math.max(0, xAxis.firstIndex);
     final int end = math.min(length - 1, xAxis.lastIndex);
+    final List<double> squareSegments = <double>[];
+    Path? roundedPath;
+    double? squareStrokeWidth;
 
     for (int i = start; i <= end; i++) {
       final double? value = _animatedValue(seriesIndex, i);
@@ -462,17 +546,34 @@ class ChartPainter extends CustomPainter {
       if (rect.width <= 0 || rect.height <= 0) {
         continue;
       }
-      final double radius = math.max(0, math.min(series.barRadius, math.min(rect.width, rect.height) / 2));
-      final Radius corner = Radius.circular(radius);
-      final bool positive = value > 0;
-      final RRect rrect = RRect.fromRectAndCorners(
-        rect,
-        topLeft: positive ? corner : Radius.zero,
-        topRight: positive ? corner : Radius.zero,
-        bottomLeft: positive ? Radius.zero : corner,
-        bottomRight: positive ? Radius.zero : corner,
+      final double radius = effectiveBarCornerRadius(
+        rect: rect,
+        requestedRadius: series.barRadius,
       );
-      canvas.drawRRect(rrect, paint);
+      if (radius <= 0) {
+        // 直角柱（包括全部 < 2px 的细柱）用一个 drawRawPoints 批量绘制：
+        // 每条竖线配合 butt cap 与 strokeWidth=柱宽，等价于矩形，避免 1 万个子路径的 Path 栅格化卡顿。
+        squareStrokeWidth ??= rect.width;
+        squareSegments
+          ..add(rect.center.dx)
+          ..add(rect.top)
+          ..add(rect.center.dx)
+          ..add(rect.bottom);
+      } else {
+        final Path path = roundedPath ??= Path();
+        addBarToPath(path, rect: rect, radius: radius, positive: value > 0);
+      }
+    }
+    if (squareSegments.isNotEmpty) {
+      final Paint linePaint = Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = squareStrokeWidth!
+        ..strokeCap = StrokeCap.butt;
+      canvas.drawRawPoints(PointMode.lines, Float32List.fromList(squareSegments), linePaint);
+    }
+    if (roundedPath != null) {
+      canvas.drawPath(roundedPath, paint);
     }
   }
 
@@ -663,3 +764,29 @@ class _CanvasLabelPlan {
   final Rect rect;
   final TextPainter painter;
 }
+
+class _LineGeometry {
+  const _LineGeometry({
+    required this.segments,
+    required this.symbols,
+    required this.drawSymbols,
+    required this.linePaths,
+    required this.areaPaths,
+  });
+
+  final List<List<Offset>> segments;
+  final List<Offset> symbols;
+  final bool drawSymbols;
+  final List<Path> linePaths;
+  final List<Path> areaPaths;
+}
+
+class _LineGeometryCache {
+  ChartLayout? layout;
+  int? seriesIndex;
+  double? progress;
+  List<List<num?>>? fromData;
+  _LineGeometry? geometry;
+}
+
+final Expando<_LineGeometryCache> _lineGeometryCaches = Expando<_LineGeometryCache>();

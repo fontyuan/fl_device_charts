@@ -3,6 +3,7 @@ import 'dart:ui' show Rect;
 import 'package:fl_device_charts/src/model/chart_option.dart';
 import 'package:fl_device_charts/src/render/chart_layout.dart';
 import 'package:fl_device_charts/src/render/label_geometry.dart';
+import 'package:fl_device_charts/src/render/large_data.dart';
 import 'package:fl_device_charts/src/render/series_order.dart';
 
 /// 单个可见标签项的装配结果（Canvas 文本与 Widget 标签共用）。
@@ -48,13 +49,28 @@ List<LabelItemPlan> buildVisibleLabelItems({
   for (final int seriesIndex in seriesDrawOrder(option)) {
     final SeriesOption series = option.series[seriesIndex];
     final LabelOption label = series.label;
+    if (!label.show) {
+      continue;
+    }
     // 只装配当前路径需要的标签项：Canvas 文本（无 builder）或 Widget（有 builder）。
     if ((label.builder != null) != forWidgetLabels) {
       continue;
     }
     final double factor = LabelGeometry.visibilityFactor(visibility: visibility, seriesIndex: seriesIndex);
+    if (factor <= labelVisibilityEpsilon) {
+      continue;
+    }
     final XAxisLayout xAxis = layout.xAxes[series.xAxisIndex];
     final YAxisLayout yAxis = layout.yAxes[series.yAxisIndex];
+    // 高密度时自动跳过该系列数据标签（formatter / builder 都不调用），缩入稀疏窗口后恢复。
+    if (series is LineSeriesOption &&
+        isLineHighDensity(series: series, axis: xAxis, plotWidth: layout.plotRect.width)) {
+      continue;
+    }
+    if (series is BarSeriesOption &&
+        isBarLabelHighDensity(axis: xAxis, plotWidth: layout.plotRect.width)) {
+      continue;
+    }
     final List<int> indices = LabelGeometry.visibleLabelIndices(
       series: series,
       axis: xAxis,

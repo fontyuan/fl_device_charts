@@ -98,6 +98,18 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
   /// 最近一帧实际渲染的 AxisTransition，用于中途切换时捕获其当前可见刻度层。
   AxisTransition? _lastRenderedAxisTransition;
 
+  // 目标布局缓存键：Tooltip/高亮等只改变 activeIndices 的重建复用同一份布局，
+  // 避免每次指针移动都重新扫描大数据系列或重算标签。
+  ChartLayout? _targetLayoutCache;
+  ChartOption? _layoutOption;
+  Size? _layoutSize;
+  TextStyle? _layoutLabelStyle;
+  TextScaler? _layoutTextScaler;
+  TextDirection? _layoutTextDirection;
+  double? _layoutZoomStart;
+  double? _layoutZoomEnd;
+  Set<int> _layoutHiddenSeries = <int>{};
+
   @override
   void initState() {
     super.initState();
@@ -269,6 +281,9 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
     for (int i = 0; i < a.series.length; i++) {
       final List<num?> da = a.series[i].data;
       final List<num?> db = b.series[i].data;
+      if (identical(da, db)) {
+        continue;
+      }
       if (da.length != db.length) {
         return false;
       }
@@ -508,6 +523,48 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
     });
   }
 
+  ChartLayout _resolveTargetLayout({
+    required ChartOption option,
+    required Size size,
+    required TextStyle labelStyle,
+    required TextScaler textScaler,
+    required TextDirection textDirection,
+  }) {
+    final ChartLayout? cached = _targetLayoutCache;
+    if (cached != null &&
+        identical(option, _layoutOption) &&
+        size == _layoutSize &&
+        labelStyle == _layoutLabelStyle &&
+        textScaler == _layoutTextScaler &&
+        textDirection == _layoutTextDirection &&
+        _zoomStart == _layoutZoomStart &&
+        _zoomEnd == _layoutZoomEnd &&
+        _hiddenSeries.length == _layoutHiddenSeries.length &&
+        _hiddenSeries.containsAll(_layoutHiddenSeries)) {
+      return cached;
+    }
+    final ChartLayout layout = computeChartLayout(
+      size: size,
+      option: option,
+      labelStyle: labelStyle,
+      textScaler: textScaler,
+      textDirection: textDirection,
+      zoomStart: _zoomStart,
+      zoomEnd: _zoomEnd,
+      hiddenSeries: _hiddenSeries,
+    );
+    _targetLayoutCache = layout;
+    _layoutOption = option;
+    _layoutSize = size;
+    _layoutLabelStyle = labelStyle;
+    _layoutTextScaler = textScaler;
+    _layoutTextDirection = textDirection;
+    _layoutZoomStart = _zoomStart;
+    _layoutZoomEnd = _zoomEnd;
+    _layoutHiddenSeries = Set<int>.of(_hiddenSeries);
+    return layout;
+  }
+
   @override
   Widget build(BuildContext context) {
     final ChartOption option = widget.option;
@@ -547,15 +604,12 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
                   constraints.maxWidth.isFinite ? constraints.maxWidth : 0,
                   constraints.maxHeight.isFinite ? constraints.maxHeight : 0,
                 );
-                final ChartLayout targetLayout = computeChartLayout(
-                  size: size,
+                final ChartLayout targetLayout = _resolveTargetLayout(
                   option: option,
+                  size: size,
                   labelStyle: labelStyle,
                   textScaler: textScaler,
                   textDirection: textDirection,
-                  zoomStart: _zoomStart,
-                  zoomEnd: _zoomEnd,
-                  hiddenSeries: _hiddenSeries,
                 );
                 final ChartLayout? fromLayoutOverride = _axisTransitionFromLayout;
                 final Set<int>? fromHidden = _axisTransitionFromHidden;
