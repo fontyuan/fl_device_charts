@@ -16,6 +16,16 @@ const List<Color> kDefaultSeriesColors = <Color>[
 /// 图例图形类型。
 enum LegendIconShape { circle, square, triangle, diamond }
 
+/// 折线大规模数据采样模式。
+///
+/// - [none]：不采样，绘制全部可见原始点；
+/// - [auto]：可见原始点数超过 `2 × plotRect.width` 时按逻辑像素桶做 min-max 包络采样，
+///   缩回稀疏窗口后自动恢复原始点；
+/// - [lttb]：Largest-Triangle-Three-Buckets，目标点数约为 `2 × plotRect.width`；
+/// - [average] / [min] / [max]：按逻辑像素桶取均值 / 最小值 / 最大值；
+/// - [minMax]：强制按逻辑像素桶做 min-max 包络（保留每桶首、最小、最大、末点）。
+enum LineSampling { none, auto, lttb, average, min, max, minMax }
+
 /// X 轴位置。
 enum XAxisPosition { bottom, top }
 
@@ -505,6 +515,7 @@ final class LineSeriesOption extends SeriesOption {
     this.symbolSize = 6,
     this.area = false,
     this.symbolShape,
+    this.sampling = LineSampling.auto,
   });
 
   /// 折线宽度。
@@ -525,6 +536,10 @@ final class LineSeriesOption extends SeriesOption {
 
   /// 是否在折线下方绘制面积填充。
   final bool area;
+
+  /// 大规模数据采样模式，默认 [LineSampling.auto]；
+  /// 只作用于当前 dataZoom 可见窗口，遇到断点分段处理，保留原始数据索引映射。
+  final LineSampling sampling;
 }
 
 /// 柱状系列配置。

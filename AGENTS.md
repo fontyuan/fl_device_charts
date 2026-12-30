@@ -16,7 +16,7 @@ flutter analyze
 flutter test
 ```
 
-- 期望：两处 analyze 均为 `No issues found!`，测试全部通过（当前根目录 103 项、example 1 项，以实际输出为准）。
+- 期望：两处 analyze 均为 `No issues found!`，测试全部通过（当前根目录 120 项、example 1 项，以实际输出为准）。
 - 镜像源受限时可用 `flutter pub get --offline`。
 - 不要通过放宽 lint、跳过断言或删除测试来让检查变绿；测试失败先修根因。
 - 本地工具链为 Flutter 3.38.2 / Dart 3.10.0。`pubspec.yaml` 中的 `flutter: '>=3.27.0'` 是对外声明的最低支持版本，验证一律以 3.38.2 为准。
@@ -39,6 +39,8 @@ flutter test
 | `lib/src/model/chart_validation.dart` | 公开 `validateChartOption`（轴数量 1～2、位置冲突、系列轴索引）；`ChartView` 在判空前调用，`computeChartLayout` 入口也调用；轴位置解析辅助函数只从 src 导入 |
 | `lib/src/render/chart_layout.dart` | `computeChartLayout` 统一计算共享绘图区、各 `XAxisLayout` / `YAxisLayout` 与坐标映射；入口校验并通过 `zoom_window.dart` 归一化 zoom |
 | `lib/src/render/axis_transition.dart` | 公开导出的 `AxisTransition` / `AxisTickLayer`：保存 Y 轴过渡的旧/新布局、缓动进度、即时切换轴集合与续接的可见刻度层（标签、映射 layout、透明度），提供 `isActive`、`currentLayout`、`hasDifferentYAxisRanges`、`visualLayers`、`captureVisualState`；按 0.3 阈值（最大端点位移 / 新旧较大跨度）判定刻度即时切换，供 `ChartView` 与 `ChartPainter` 共用 |
+| `lib/src/render/large_data.dart` | 内部：折线采样算法 `sampleLineSegments`（auto/minMax/LTTB/average/min/max）、`LineSamplePoint` 与密度判定 `isLineHighDensity` / `isBarLabelHighDensity`；不导出 barrel |
+| `lib/src/render/bar_geometry.dart` | 内部：柱体生效圆角 `effectiveBarCornerRadius`（宽 < 2 逻辑像素强制直角）与 `addBarToPath` 批量 Path 追加；不导出 barrel |
 | `lib/src/render/zoom_window.dart` | 内部 `normalizeZoomWindow`（不导出 barrel）：先判非有限回退 `0..1`，再 clamp，再判反向/相等；`computeChartLayout` 与 `ChartView._syncZoomFromOption` 共用，避免两处规则分叉 |
 | `lib/src/render/label_geometry.dart` | 内部共享几何（不导出 barrel）：`animatedValue`、候选/可见标签项、auto 位置解析、折线锚定框、`barRect`、首选/裁剪矩形、`resolveOverlap`；柱体绘制与两条标签路径都用它 |
 | `lib/src/render/label_assembly.dart` | 内部 `buildVisibleLabelItems`：按绘制顺序装配可见标签项（循环、显隐因子、锚定框、位置解析与 `ChartLabelData`），Canvas 文本与 Widget 标签共用，不导出 barrel |
@@ -62,6 +64,7 @@ flutter test
 - **系列视觉默认值**：`BarSeriesOption.barRadius` 默认 `0`（直角），显式设置才圆角（堆叠时仍只圆最外端）；折线 `symbolShape` 为 null 时画圆；图例形状优先级 `SeriesOption.legendIconShape` → `LegendOption.iconShape`（可空，默认 null）→ 折线 `symbolShape` → `circle`；图例 `legendIconBuilder` 优先于 `iconShape`。axisPointer 高亮点使用该系列 `symbolShape` 与 `symbolSize + 5`（surface 外圈）/ `symbolSize + 2`（系列色内点）两枚 `paintShapeInRect` 绘制，不再固定画圆。
 - **数据标签**：默认关闭（`label.show = false`），默认文本为原始 `value.toString()`（不是轴格式）；只有「可见标签项」（几何候选 ∧ `label.show` ∧ 显隐因子 `> 0.001`）才调用 `formatter` / `builder`。`builder` 优先于 `formatter`；值为 0 的柱状项不画柱但在开启标签时显示 `"0"`。`hideOverlap` 只作用于开启它的 Canvas 纯文本标签，按排序器逆序贪心保留。
 - **Widget 标签**：永远在全部 Canvas 内容之上，不受 `zIndex` 遮挡，不参与 `hideOverlap`，包在 `IgnorePointer` 中；叠层挂载只看结构条件（任一 `label.show && label.builder != null`），与显隐因子无关，监听 `_repaint` 每个动画 tick 重建（值保持最终值），纯 Canvas 动画不重建 Widget 树；`builder` 每次对可见标签项调用一次且需幂等。
+- **大数据量**：`LineSeriesOption.sampling` 默认 `LineSampling.auto`（枚举 `none/auto/lttb/average/min/max/minMax`）。只处理当前 `dataZoom` 可见窗口：`auto` 在可见有限原始点数 > `2 × plotRect.width`（逻辑像素）时采样；按 X 每 1 逻辑像素分桶保留首 / 最小 / 最大 / 末点（原始索引顺序去重，最多 4 点/桶），稀疏窗口返回原始点；`lttb` 目标总点数约 `2 × width`（按段点数分配），`average/min/max` 每桶 1 点，`minMax` 强制包络，`none` 不采样。`null`/非有限断点在采样前拆分为独立段，绝不跨断点连线；采样结果使用原始数据索引，Tooltip / 点击 / axisPointer 仍按原始数据；动画期间使用当前插值值。高密度自动跳过始终生效：折线可见有限原始点数 > `2 × width` 时跳过该系列 symbol 与数据标签（`formatter`/`builder` 不调用），即使 `sampling: none`；柱状可见类目数 > `plotRect.width / 2`（平均带宽 < 2px）时跳过数据标签；缩到稀疏窗口恢复。柱状不聚合数据：柱宽 < 2 逻辑像素自动直角；直角柱（`effectiveBarCornerRadius == 0`，含所有细柱）每系列合并为一次 `canvas.drawRawPoints(PointMode.lines, ...)`（butt cap、`strokeWidth = 柱宽`，等价于矩形，避免大量子路径 `Path` 在 CanvasKit 栅格化卡死）；圆角宽柱每系列合并为单个 `Path` 一次 `drawPath`。X 轴可见类目 > 64 时抽样 24 个标签估算抽稀间隔，再只测量并缓存实际绘制标签（`_measureText` 有上限缓存）；`_sameSeriesData` 对相同数据列表引用先跳过逐点比较。`ChartView` 以 option 身份/尺寸/样式/zoom/隐藏集合为键缓存目标 `ChartLayout`（activeIndices 变化复用）；`ChartPainter` 通过 `Expando<...>` 按 option 缓存折线采样几何、symbols 与折线/面积 `Path`（键含 layout 身份、seriesIndex、动画进度、fromData 身份）；`visibleFinitePointCount` 按数据列表与轴窗口缓存。与堆叠合并时须先算累计值再采样并共享同组桶边界；benchmark 脚本 `benchmark/large_data_benchmark.dart` 不进 CI 门禁。
 - **挂载与裁剪**：Widget 标签层是 `Positioned.fromRect(rect: plotRect)` 内包 `ClipRect`，本地原点即 `plotRect.topLeft`；几何函数一律画布坐标，`positionChild` 时才减去 `plotRect.topLeft`。delegate 使用真实签名 `performLayout(Size size)` 且子项用无约束布局取自然尺寸。
 - **zIndex**：只影响系列绘制层叠（同一系列面积/折线/symbol/Canvas 标签同一层），不影响图例 / Tooltip 顺序与柱状槽位、柱宽；网格线始终在全部系列之下，轴标签/轴名、十字线/高亮点在全部系列之上。
 - **高度**：`ChartView` 需要确定高度（默认 240，宽度默认撑满），内部已带 `RepaintBoundary`。
@@ -78,8 +81,8 @@ flutter test
 
 - 刻度、比例尺、数值格式化等纯算法 → `test/nice_ticks_test.dart`、`test/scale_test.dart`。
 - 组件行为（渲染、动画、dataZoom、图例、Tooltip、空态、主题）→ `test/chart_view_test.dart`：用 `MaterialApp` + 固定 `SizedBox` 包裹 `ChartView`，通过 `find.byWidgetPredicate` 取 `painter is ChartPainter` 的 `CustomPaint` 断言，用 `tester.pumpAndSettle()` 推进动画。
-- 双轴布局/校验/单轴命中与分组 Tooltip/双轴刻度固定/单轴刻度自适应过渡（小变化平滑、大变化刻度即时切换与系列继续动画、快速连续切换从当前插值 layout 与可见刻度/网格层续接并断言绘制位置与透明度，涵盖平滑→平滑、即时→平滑→即时）/可见系列无有限值时保持 0..1 → `test/dual_axis_test.dart`；`ChartView` 的 dataZoom 归一化回归与 Tooltip `dismissMode`（卡片内外点击、`alwaysShow` 卡片吸收点击）→ `test/chart_view_test.dart`；`barRadius` 默认直角与显式圆角 → `test/bar_style_test.dart`；刻度自动留白与步长选择 → `test/nice_ticks_test.dart`；标签几何单测 → `test/label_geometry_test.dart`（直接 import `src/render/label_geometry.dart`）；标签绘制/Widget 层/生命周期 → `test/label_test.dart`；symbol 数据点、图例跟随与 axisPointer 高亮点形状 → `test/symbol_test.dart`；zIndex → `test/z_index_test.dart`；图例图标几何 → `test/legend_icon_test.dart`。
-- 示例冒烟 → `example/test/widget_test.dart`（渲染 6 张图、点图例、切换暗色主题）。
+- 双轴布局/校验/单轴命中与分组 Tooltip/双轴刻度固定/单轴刻度自适应过渡（小变化平滑、大变化刻度即时切换与系列继续动画、快速连续切换从当前插值 layout 与可见刻度/网格层续接并断言绘制位置与透明度，涵盖平滑→平滑、即时→平滑→即时）/可见系列无有限值时保持 0..1 → `test/dual_axis_test.dart`；`ChartView` 的 dataZoom 归一化回归与 Tooltip `dismissMode`（卡片内外点击、`alwaysShow` 卡片吸收点击）→ `test/chart_view_test.dart`；`barRadius` 默认直角与显式圆角、批量 Path 与细柱直角 → `test/bar_style_test.dart`（helper 单测直接 import `src/render/bar_geometry.dart`）；刻度自动留白与步长选择 → `test/nice_ticks_test.dart`；标签几何单测 → `test/label_geometry_test.dart`（直接 import `src/render/label_geometry.dart`）；标签绘制/Widget 层/生命周期 → `test/label_test.dart`；symbol 数据点、图例跟随与 axisPointer 高亮点形状 → `test/symbol_test.dart`；zIndex → `test/z_index_test.dart`；图例图标几何 → `test/legend_icon_test.dart`；采样算法（auto/minMax/LTTB/average/min/max、阈值、断点分段、索引、密度工具）→ `test/sampling_test.dart`（直接 import `src/render/large_data.dart`）；大数据集成（高密度 symbol/标签自动跳过与稀疏恢复、Widget builder 不调用、柱状批量 Path 与标签跳过、原始索引 Tooltip、大 X 轴标签抽稀）→ `test/large_data_test.dart`。
+- 示例冒烟 → `example/test/widget_test.dart`（渲染 8 张图、点图例、切换暗色主题）。
 - 修 bug 先补能复现的失败测试；新功能在其归属层补测试。
 
 ## Git 规范

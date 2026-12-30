@@ -26,6 +26,7 @@ A lightweight, dependency-free chart package for Flutter with an ECharts-like de
 - Legend: built-in circle / square / triangle / diamond plus a custom icon builder; line series follow their `symbolShape` by default, overridable globally or per series
 - Tooltip and crosshair: built-in card plus a custom content builder; one X axis is active per tap, and its group contains only the series bound to that axis; tap-outside dismiss by default
 - Automatic "nice ticks", number formatting (`万` / `亿` / thousands separators), automatic X label thinning, theme awareness, RTL and system text scaling
+- **Large data support**: `LineSeriesOption.sampling` (`LineSampling.auto` by default, with `none` / `auto` / `lttb` / `average` / `min` / `max` / `minMax`), high-density auto-skipping of symbols/data labels, batched bar drawing (one `drawRawPoints` for square/thin bars, one `Path` for rounded bars) and sampled/cached X label measurement
 - Runs on Android / iOS / Web / Windows / macOS / Linux (pure Dart painting, no native channels)
 
 ---
@@ -218,6 +219,7 @@ const LineSeriesOption(
   symbolSize: 6,
   symbolShape: LegendIconShape.diamond, // point shape; null means circle; legend follows this unless overridden
   area: false,       // area fill (14% opacity)
+  sampling: LineSampling.auto, // large-data downsampling; auto/none/lttb/average/min/max/minMax
   zIndex: 0,
 );
 
@@ -242,6 +244,17 @@ Data and drawing rules:
 - Bars have square corners by default (`barRadius` defaults to `0`); set `barRadius` on the series to round positive bar tops and negative bar bottoms.
 - Multiple series take colors from `kDefaultSeriesColors` (ECharts nine-color palette).
 - `zIndex` only affects series painting layers (a series' area, line, symbols and Canvas text labels are painted together as one layer). It does not affect legend or Tooltip order, bar slots or widths, and does not order axes, grid lines or the crosshair.
+
+### Large data
+
+- **Line sampling (`LineSeriesOption.sampling = LineSampling.auto`)**: only the current `dataZoom` visible window is considered. With `auto`, when the visible finite raw point count exceeds `2 × plotRect.width` (logical pixels), points are grouped into 1-logical-pixel buckets by X and each bucket keeps its first, minimum, maximum and last point in original index order (deduplicated, at most 4 points per bucket), so a 360 px-wide mobile plot draws about 1440 points instead of 100k while preserving peaks, valleys and segment ends. Zooming/panning into a sparse window (≤ `2 × plotRect.width`) returns to raw exact points.
+- **Explicit line algorithms**: `LineSampling.lttb` (Largest-Triangle-Three-Buckets, target about `2 × plotRect.width` points), `average` / `min` / `max` (one point per logical-pixel bucket using the mean / minimum / maximum), `minMax` (forced min-max envelope), and `none` (exact raw drawing).
+- **Gaps and indices**: sampling works after `null` / non-finite gaps are split into separate segments and never connects across a gap; sampled output keeps original data indices, so Tooltip, axisPointer highlights and tap hit-testing still use the original data and indices. During value animations sampling uses the current animated values.
+- **High-density auto skip (always on)**: for a line series, when visible finite raw points exceed `2 × plotRect.width`, its symbols and data labels are automatically skipped (`formatter` and `builder` are not called), even with `sampling: none`; for a bar series, when the average category band width is below 2 logical pixels (visible categories > `plotRect.width / 2`), its data labels are skipped. Both restore automatically when the window becomes sparse (for example after zooming in or narrowing `dataZoom`).
+- **Bars stay exact**: categories are never merged or aggregated. Bars with square corners (including every bar narrower than 2 logical pixels, which automatically drops rounded corners) are batched into a single `canvas.drawRawPoints` call per series (vertical lines with `strokeWidth = bar width` and butt caps, exactly equivalent to filled rectangles); bars that keep a positive `barRadius` (width ≥ 2 px) are batched into one `Path` per series and drawn with one `canvas.drawPath`. This avoids both per-bar `drawRRect` calls and the extreme rasterization cost of a 10,000-subpath `Path`. Only visible categories are traversed.
+- **Extreme-density note**: when thousands of bar categories are squeezed into a few hundred logical pixels, each bar becomes far narrower than one pixel; antialiased rasterization then shows fine vertical stripes / moiré even though every category is drawn with its exact value. This is a sub-pixel rendering artifact, not a data error — use `dataZoom` to inspect a narrower window (the example shows a 100-category window with a slider/pan).
+- **Layout hot paths**: when an X axis shows more than 64 categories, label thinning estimates the interval from 24 evenly spaced samples, then measures and caches only the labels actually drawn (avoiding a `TextPainter` measurement for every visible category on every frame); text measurement results are cached with a bounded cache. Series data passed by identical list references skips the per-point equality scan. `ChartView` reuses the target `ChartLayout` when only the active pointer/selection changes (same option, size, style, zoom and hidden set), and `ChartPainter` caches line sampling geometry and line/area `Path`s per option/layout/animation progress, so pointer dragging over a 100k-point line does not resample or rebuild the line each frame.
+- **Interaction unchanged**: Tooltip, tap selection, crosshair and dataZoom always operate on original category indices, never on sampled points.
 
 ### Data labels (LabelOption)
 
@@ -609,7 +622,7 @@ XAxisLayout, YAxisLayout, computeChartLayout, validateChartOption,
 YAxisLabelLayout, XAxisLabelLayout, AxisTickLayer, AxisTransition
 
 // Algorithms, constants and utilities
-ValueAxisTicks, buildValueAxisTicks, formatAxisNumber, BandScale, LinearScale,
+ValueAxisTicks, buildValueAxisTicks, LineSampling, formatAxisNumber, BandScale, LinearScale,
 kDefaultSeriesColors, chartYLabelGap, chartXLabelGap, chartAxisNameGap
 ```
 
@@ -634,7 +647,7 @@ Every public class and field has Chinese dartdoc comments visible on hover in yo
 - Data labels are off by default; default text is the raw value string; `hideOverlap` defaults to off and handles Canvas plain-text labels only; there is no pixel-measured Widget label overlap hiding.
 - **Widget label limits**: always rendered above all Canvas content (including higher-`zIndex` shapes and text) and never occluded by them; do not participate in `hideOverlap`; not interactive; rebuilt and repositioned on every animation tick; `builder` may be called many times and must be idempotent.
 - Line symbols support only the four built-in shapes `circle` / `square` / `triangle` / `diamond`; the legend `iconBuilder` is for custom legend icons only and is not reused for data points.
-- Performance tips: set `showSymbol: false` for many points; pair many bar categories with `dataZoom` to limit the visible window; every `ChartView` already contains a `RepaintBoundary` so dashboards can place many charts side by side; many Widget labels add per-frame build cost — enable selectively or use Canvas text labels instead.
+- Performance tips: line sampling is automatic (`sampling: LineSampling.auto`) and high-density series skip symbols/labels automatically; `showSymbol: false` still saves work when slightly below the density threshold; pair many bar categories with `dataZoom` to limit the visible window; every `ChartView` already contains a `RepaintBoundary` so dashboards can place many charts side by side; many Widget labels add per-frame build cost — enable selectively or use Canvas text labels instead.
 
 ---
 
@@ -663,12 +676,12 @@ Every public class and field has Chinese dartdoc comments visible on hover in yo
 ```bash
 flutter pub get             # use flutter pub get --offline if your mirror is restricted
 flutter analyze             # expected: No issues found!
-flutter test                # currently 103 tests: algorithms, layout, dual axes, labels, symbols, zIndex, interaction
+flutter test                # currently 120 tests: algorithms, layout, dual axes, labels, symbols, zIndex, interaction, large data
 
 cd example
 flutter pub get
 flutter analyze
-flutter test                # example smoke test: 6 charts render, legend toggle, theme toggle
+flutter test                # example smoke test: 8 charts render, legend toggle, theme toggle
 ```
 
 `example/` is a runnable demo project (`flutter run -d chrome` / `flutter run -d windows`) containing:
@@ -679,6 +692,13 @@ flutter test                # example smoke test: 6 charts render, legend toggle
 - Data labels (text `formatter` + Widget `builder` with icon, positions, `hideOverlap`, labels follow legend visibility)
 - Line point shapes (`symbolShape`, four built-in shapes; legend and axisPointer highlight follow the series symbol)
 - Series layering (`zIndex`, legend and Tooltip order unchanged)
+- Large data (`LineSampling` dropdown with `auto`/`lttb`/`average`/`min`/`max`/`minMax`/`none` on a 100,000-point line with a 5% dataZoom window; 10,000-category bars with a 100-category dataZoom window and batched drawing)
+
+Large-data benchmark (not part of CI):
+
+```bash
+flutter test benchmark/large_data_benchmark.dart --reporter expanded
+```
 
 The README screenshots at the top are rendered from `example` (`doc/images/overview.png`, `overview_dark.png`).
 
@@ -697,6 +717,8 @@ fl_device_charts/
 │       ├── core/scale.dart                   # BandScale / LinearScale utilities
 │       ├── render/chart_layout.dart          # computeChartLayout: shared plotRect + per-axis X/Y layouts and windows
 │       ├── render/axis_transition.dart       # AxisTransition: Y-axis range interpolation, instant-switch detection and crossfade state
+│       ├── render/large_data.dart            # internal: line sampling algorithms (auto/minMax/LTTB/average/min/max) and density / auto-skip helpers
+│       ├── render/bar_geometry.dart          # internal: bar corner radius / batch Path helper
 │       ├── render/zoom_window.dart           # internal: shared dataZoom normalization used by layout and ChartView (not exported)
 │       ├── render/label_geometry.dart        # internal: animation interpolation / label geometry / bar rect / hideOverlap (not exported)
 │       ├── render/label_assembly.dart        # internal: shared visible-label item assembly for Canvas text and Widget labels (not exported)

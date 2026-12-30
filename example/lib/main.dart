@@ -140,6 +140,18 @@ class _DemoPageState extends State<DemoPage> {
   ];
   static const List<num?> _lastYear = <num?>[110, 118, 126, 140, 138, 152, 160, 158, 170, 182, 190, 205];
   static const List<num?> _target = <num?>[180, 180, 180, 190, 190, 200, 200, 210, 210, 220, 220, 240];
+  static final List<num> _largeLineData = List<num>.generate(
+    100000,
+    (int i) => 50 + 30 * math.sin(i / 3000) + 15 * math.sin(i / 700) + 5 * math.sin(i / 130),
+  );
+  static final List<String> _largeLineCategories =
+      List<String>.generate(100000, (int i) => '${i + 1}');
+  static final List<num> _largeBarData = List<num>.generate(
+    10000,
+    (int i) => 40 + 25 * math.sin(i / 50 + 0.5) + 6 * math.cos(i / 18 + 0.3),
+  );
+  static final List<String> _largeBarCategories =
+      List<String>.generate(10000, (int i) => '${i + 1}');
 
   final math.Random _random = math.Random();
   List<num?> _sales = <num?>[128, 142, 135, 168, 172, 190, 205, 188, 214, 236, 228, 260];
@@ -378,6 +390,95 @@ class _DemoPageState extends State<DemoPage> {
             title: '系列层级（zIndex）',
             subtitle: '高优先级系列虽然声明在前、zIndex 更大，因此后绘制并盖在低优先级折线上方；图例与 Tooltip 仍按声明顺序排列',
             child: ChartView(option: _zIndexOption, height: 320),
+          ),
+          const SizedBox(height: 16),
+          const _LargeLineCard(),
+          const SizedBox(height: 16),
+          _ChartCard(
+            title: '大数据量柱状图（1 万类目，带 dataZoom）',
+            subtitle: '默认窗口显示 100 个类目，可左右拖动绘图区或滑块平移查看全量；不聚合数据：直角/细柱用一次 drawRawPoints 批量绘制，圆角宽柱合并为单个 Path；柱宽 < 2px 自动直角并跳过数据标签',
+            child: ChartView(
+              option: ChartOption(
+                xAxes: <CategoryAxisOption>[
+                  CategoryAxisOption(data: _largeBarCategories),
+                ],
+                dataZoom: const DataZoomOption(start: 0.4, end: 0.41),
+                series: <SeriesOption>[
+                  BarSeriesOption(
+                    name: '1 万类目序列',
+                    data: _largeBarData,
+                  ),
+                ],
+              ),
+              height: 300,
+              animationDuration: Duration.zero,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+String _largeValueLabel(ChartLabelData data) => data.value.round().toString();
+
+class _LargeLineCard extends StatefulWidget {
+  const _LargeLineCard();
+
+  @override
+  State<_LargeLineCard> createState() => _LargeLineCardState();
+}
+
+class _LargeLineCardState extends State<_LargeLineCard> {
+  LineSampling _sampling = LineSampling.auto;
+
+  @override
+  Widget build(BuildContext context) {
+    return _ChartCard(
+      title: '大数据量折线（10 万点 · sampling: ${_sampling.name}）',
+      subtitle: '移动端宽度下 auto 在可见点数 > 2×宽度时按逻辑像素桶做 min-max 包络；'
+          '可切换 LTTB / average / min / max / minMax / none；高密度自动跳过 symbol 与数据标签，Tooltip 与点击仍对应原始索引；默认显示 5% 窗口（可拖动平移 dataZoom）',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              const Text('采样模式：'),
+              DropdownButton<LineSampling>(
+                key: const ValueKey<String>('large_line_sampling'),
+                value: _sampling,
+                onChanged: (LineSampling? value) {
+                  if (value != null) {
+                    setState(() {
+                      _sampling = value;
+                    });
+                  }
+                },
+                items: <DropdownMenuItem<LineSampling>>[
+                  for (final LineSampling mode in LineSampling.values)
+                    DropdownMenuItem<LineSampling>(value: mode, child: Text(mode.name)),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          ChartView(
+            option: ChartOption(
+              xAxes: <CategoryAxisOption>[
+                CategoryAxisOption(data: _DemoPageState._largeLineCategories),
+              ],
+              dataZoom: const DataZoomOption(start: 0, end: 0.05),
+              series: <SeriesOption>[
+                LineSeriesOption(
+                  name: '10 万点序列',
+                  data: _DemoPageState._largeLineData,
+                  sampling: _sampling,
+                  label: const LabelOption(show: true, formatter: _largeValueLabel),
+                ),
+              ],
+            ),
+            height: 300,
+            animationDuration: Duration.zero,
           ),
         ],
       ),

@@ -136,36 +136,37 @@ void main() {
           CategoryAxisOption(data: <String>['A', 'B', 'C']),
         ],
         series: <SeriesOption>[
-          BarSeriesOption(name: '一组', data: const <num>[10, 20, 30], color: _firstColor, zIndex: z0),
-          BarSeriesOption(name: '二组', data: const <num>[30, 20, 10], color: _secondColor, zIndex: z1),
+          BarSeriesOption(name: '一组', data: const <num>[10, 20, 30], color: _firstColor, zIndex: z0, barRadius: 4),
+          BarSeriesOption(name: '二组', data: const <num>[30, 20, 10], color: _secondColor, zIndex: z1, barRadius: 4),
         ],
       );
     }
 
     await _pump(tester, bars());
     final _RecordingCanvas baseline = _paint(_painterOf(tester));
-    final List<String> baseRects = <String>[
+    final List<String> baseBounds = <String>[
       for (final Invocation call in baseline.calls)
-        if (call.memberName == #drawRRect) (call.positionalArguments[0] as RRect).toString(),
+        if (call.memberName == #drawPath) (call.positionalArguments[0] as Path).getBounds().toString(),
     ]..sort();
-    expect(baseRects.length, 6);
+    // 每个柱状系列合并为单个 Path（共 2 个），不再逐根绘制。
+    expect(baseBounds.length, 2);
 
     await _pump(tester, bars(z0: 5, z1: -1));
     final _RecordingCanvas reordered = _paint(_painterOf(tester));
-    final List<String> reorderedRects = <String>[
+    final List<String> reorderedBounds = <String>[
       for (final Invocation call in reordered.calls)
-        if (call.memberName == #drawRRect) (call.positionalArguments[0] as RRect).toString(),
+        if (call.memberName == #drawPath) (call.positionalArguments[0] as Path).getBounds().toString(),
     ]..sort();
-    expect(reorderedRects, baseRects);
+    expect(reorderedBounds, baseBounds);
 
     final List<int> colors = <int>[
       for (final Invocation call in reordered.calls)
-        if (call.memberName == #drawRRect) ((call.positionalArguments[1] as Paint).color.toARGB32()),
+        if (call.memberName == #drawPath) ((call.positionalArguments[1] as Paint).color.toARGB32()),
     ];
-    // 槽位不变，但低的 zIndex 先绘制：二组（3 根）在前，一组（3 根）在后。
+    // 槽位不变，但低的 zIndex 先绘制：二组在前，一组在后。
     expect(colors, <int>[
-      _secondColor.toARGB32(), _secondColor.toARGB32(), _secondColor.toARGB32(),
-      _firstColor.toARGB32(), _firstColor.toARGB32(), _firstColor.toARGB32(),
+      _secondColor.toARGB32(),
+      _firstColor.toARGB32(),
     ]);
   });
 

@@ -427,29 +427,46 @@ ChartLayout computeChartLayout({
     }
 
     final List<XAxisLabelLayout> labels = <XAxisLabelLayout>[];
-    final List<double> widths = <double>[];
-    double maxLabelWidth = 0;
-    for (int i = firstIndex; i <= lastIndex; i++) {
-      final double width = _measureText(xData[i], labelStyle, textScaler, textDirection).width;
-      widths.add(width);
-      if (width > maxLabelWidth) {
-        maxLabelWidth = width;
+    final int visibleCount = lastIndex - firstIndex + 1;
+    double estimatedMaxLabelWidth = 0;
+    List<double>? allWidths;
+    if (visibleCount <= _xAxisLabelFullMeasureThreshold) {
+      allWidths = List<double>.filled(visibleCount, 0);
+      for (int i = firstIndex; i <= lastIndex; i++) {
+        final double width = _measureText(xData[i], labelStyle, textScaler, textDirection).width;
+        allWidths[i - firstIndex] = width;
+        if (width > estimatedMaxLabelWidth) {
+          estimatedMaxLabelWidth = width;
+        }
+      }
+    } else {
+      // 类目很多时不逐个 TextPainter 测宽：先均匀抽样估算抽稀间隔。
+      for (int sample = 0; sample < _xAxisLabelSampleCount; sample++) {
+        final int i = firstIndex +
+            ((visibleCount - 1) * sample / (_xAxisLabelSampleCount - 1)).round();
+        final double width = _measureText(xData[i], labelStyle, textScaler, textDirection).width;
+        if (width > estimatedMaxLabelWidth) {
+          estimatedMaxLabelWidth = width;
+        }
       }
     }
     int interval = 1;
-    if (bandStep > 0 && maxLabelWidth + 6 > bandStep) {
-      interval = ((maxLabelWidth + 6) / bandStep).ceil();
+    if (bandStep > 0 && estimatedMaxLabelWidth + 6 > bandStep) {
+      interval = ((estimatedMaxLabelWidth + 6) / bandStep).ceil();
       if (interval < 1) {
         interval = 1;
       }
     }
     for (int i = firstIndex; i <= lastIndex; i += interval) {
+      final double width = allWidths != null
+          ? allWidths[i - firstIndex]
+          : _measureText(xData[i], labelStyle, textScaler, textDirection).width;
       labels.add(
         XAxisLabelLayout(
           index: i,
           text: xData[i],
           x: plotRect.left + (i + 0.5 - windowStart) * bandStep,
-          width: widths[i - firstIndex],
+          width: width,
         ),
       );
     }
@@ -473,9 +490,20 @@ ChartLayout computeChartLayout({
   return ChartLayout(size: size, plotRect: plotRect, xAxes: xLayouts, yAxes: yLayouts);
 }
 
+const int _xAxisLabelFullMeasureThreshold = 64;
+const int _xAxisLabelSampleCount = 24;
+const int _textMeasureCacheLimit = 4096;
+
+final Map<Object, Size> _textMeasureCache = <Object, Size>{};
+
 Size _measureText(String text, TextStyle style, TextScaler textScaler, TextDirection textDirection) {
   if (text.isEmpty) {
     return Size.zero;
+  }
+  final Object key = (text, style, textScaler, textDirection);
+  final Size? cached = _textMeasureCache[key];
+  if (cached != null) {
+    return cached;
   }
   final TextPainter painter = TextPainter(
     text: TextSpan(text: text, style: style),
@@ -485,5 +513,9 @@ Size _measureText(String text, TextStyle style, TextScaler textScaler, TextDirec
   )..layout();
   final Size size = painter.size;
   painter.dispose();
+  if (_textMeasureCache.length >= _textMeasureCacheLimit) {
+    _textMeasureCache.remove(_textMeasureCache.keys.first);
+  }
+  _textMeasureCache[key] = size;
   return size;
 }
