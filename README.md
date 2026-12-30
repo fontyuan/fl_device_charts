@@ -448,7 +448,7 @@ Animation notes:
 - **Legend toggle**: bars stretch from the zero baseline and fade; lines / areas / symbols fade (both use `legendAnimationDuration` with easeOutCubic). Dual-Y-axis charts keep their Y ticks fixed, so there is no axis transition. For a **single Y axis**, when visibility changes its range:
   - **Small range change (≤ 30%)**: data positions and the axis range interpolate over **2× `legendAnimationDuration`** with **easeInOutCubic** (gentle start/end), while old and new tick labels/gridlines crossfade through the interpolated mapping; transitional tick labels are clamped to the plot's vertical range so an entering minimum tick (for example 100→50) fades in at the plot bottom instead of sliding under the X-axis labels;
   - **Large range change (> 30%, e.g. 600→120)**: tick labels and gridlines switch immediately to their **final fixed positions** (no slide, no crossfade ghosting); only series, bars and data labels smoothly glide to the new scale over 2× `legendAnimationDuration`.
-  - **Consecutive toggles**: if the legend is toggled again while an axis transition is still running, the new transition starts from the currently rendered interpolated layout, so ticks and series continue smoothly without jumping back to the previous target.
+  - **Consecutive toggles**: if the legend is toggled again while an axis transition is still running, the new transition starts from the currently rendered interpolated layout **and captures the visible tick/grid layers** (including ticks pinned by an immediate switch and the old/new crossfade opacities). Those layers fade out at their current positions while the new target fades in, so neither the data mapping nor the painted ticks/gridlines jump on the first frame.
   - `legendAnimationDuration: Duration.zero` applies the new range immediately.
 - **Repaint model**: pure Canvas graphics and Canvas text labels are animated by `AnimationController` driving `CustomPainter` repaint (`repaint` Listenable) without rebuilding the Widget tree. When Widget data labels are configured (`label.show == true && label.builder != null`), the internal `WidgetLabelLayer` listens to the same `repaint` Listenable and rebuilds / repositions labels on every animation tick (values stay final). The layer's mount condition is this structural check only and ignores visibility factors, so labels reappear after a legend hide/show cycle.
 
@@ -606,7 +606,7 @@ DataZoomOption, ChartDataZoomSliderBuilder, ChartDataZoomSliderData
 // Widgets and painting
 ChartView, ChartLegendIcon, LegendIconPainter, ChartPainter, ChartLayout,
 XAxisLayout, YAxisLayout, computeChartLayout, validateChartOption,
-YAxisLabelLayout, XAxisLabelLayout, AxisTransition
+YAxisLabelLayout, XAxisLabelLayout, AxisTickLayer, AxisTransition
 
 // Algorithms, constants and utilities
 ValueAxisTicks, buildValueAxisTicks, formatAxisNumber, BandScale, LinearScale,
@@ -663,7 +663,7 @@ Every public class and field has Chinese dartdoc comments visible on hover in yo
 ```bash
 flutter pub get             # use flutter pub get --offline if your mirror is restricted
 flutter analyze             # expected: No issues found!
-flutter test                # currently 102 tests: algorithms, layout, dual axes, labels, symbols, zIndex, interaction
+flutter test                # currently 103 tests: algorithms, layout, dual axes, labels, symbols, zIndex, interaction
 
 cd example
 flutter pub get

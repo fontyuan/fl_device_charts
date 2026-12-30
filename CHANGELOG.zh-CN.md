@@ -10,7 +10,7 @@
   - `tapOutside` 用 `TapRegion` 包住 Tooltip 卡片：点击卡片内部保持显示；在卡片外任意位置按下指针（绘图区留白、图例、滑块、其它组件、AppBar）都会隐藏 Tooltip 并清空十字线与高亮点。点击另一绘图区数据点会关闭旧 Tooltip 并为新命中打开新 Tooltip
   - `alwaysShow` 保持 Tooltip 显示，直到下一次点击绘图区或 `TooltipOption.show` 变为 false；平移与滑块操作不会清空激活选中。两种模式下卡片都会吸收落在自身的点击
 - `computeChartLayout(..., hiddenSeries: ...)`：新增可选隐藏系列索引集合（默认空）；单 Y 轴时 Y 轴刻度与标签按可见系列计算（双 Y 轴图表保持全部绑定系列的固定范围）
-- 公开导出 `AxisTransition`：封装 Y 轴过渡的 `from` / `to` 布局、缓动后的 `progress`、`immediateAxisIndices`、`instantRangeChangeThreshold`、`isActive`、`currentLayout` 与 `hasDifferentYAxisRanges`，由 `ChartView` 与 `ChartPainter.axisTransition` 共用
+- 公开导出 `AxisTransition`：封装 Y 轴过渡的 `from` / `to` 布局、缓动后的 `progress`、`immediateAxisIndices`、`instantRangeChangeThreshold`、`isActive`、`currentLayout`、`hasDifferentYAxisRanges`、捕获的 `visualFrom` 层、`hasCapturedVisual`、`visualLayers`、`captureVisualState()` 及公开的 `AxisTickLayer`（标签、布局映射、不透明度），由 `ChartView` 与 `ChartPainter.axisTransition` 共用
 
 ### 变更
 
@@ -28,7 +28,7 @@
 
 ### 修复
 
-- 快速连续切换图例时 Y 轴过渡不再跳变：新的过渡从当前实际渲染的插值布局续接，而不是回到上一轮过渡的目标范围
+- 快速连续切换图例时 Y 轴过渡不再跳变：新的过渡从当前实际渲染的插值布局续接，并捕获当前可见的刻度/网格层（包括大跨度即时切换固定在目标位置的刻度与交叉淡化透明度），这些层在原位置淡出、新目标刻度淡入，首帧绘制结果与上一帧一致
 - `TooltipDismissMode.alwaysShow` 下点击 Tooltip 卡片不再穿透到图表改选数据点；两种关闭模式下卡片都会吸收自身点击
 - 单 Y 轴回退到全部绑定系列的条件改为“全部绑定系列都被隐藏”；可见系列只含空值 / 非有限值时保持空轴 `0..1`，不再借用隐藏系列的数据
 - axisPointer 高亮点改为跟随折线系列的 `symbolShape`（圆 / 方 / 三角 / 菱形）并随 `symbolSize` 缩放，不再始终画圆点

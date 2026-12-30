@@ -10,7 +10,7 @@ English | [简体中文](CHANGELOG.zh-CN.md)
   - `tapOutside` wraps the Tooltip card in a `TapRegion`: tapping the card keeps the Tooltip; any pointer-down outside the card (plot margins, legend, slider, other widgets, app bar) hides it and clears the crosshair and highlights. Tapping another plot point closes the old Tooltip and opens a new one for that hit
   - `alwaysShow` keeps the Tooltip displayed until the next plot tap or `TooltipOption.show` becomes false; panning and slider interactions keep the active selection. The card still absorbs taps on itself in both modes
 - `computeChartLayout(..., hiddenSeries: ...)`: optional set of hidden series indices (default empty); when the chart has a single Y axis it computes Y axis ticks and labels from visible series (dual-Y-axis charts keep ranges fixed from all bound series)
-- Public `AxisTransition` (exported): encapsulates the Y-axis transition with `from` / `to` layouts, eased `progress`, `immediateAxisIndices`, `instantRangeChangeThreshold`, `isActive`, `currentLayout` and `hasDifferentYAxisRanges`, shared by `ChartView` and `ChartPainter.axisTransition`
+- Public `AxisTransition` (exported): encapsulates the Y-axis transition with `from` / `to` layouts, eased `progress`, `immediateAxisIndices`, `instantRangeChangeThreshold`, `isActive`, `currentLayout`, `hasDifferentYAxisRanges`, captured `visualFrom` layers, `hasCapturedVisual`, `visualLayers`, `captureVisualState()` and the public `AxisTickLayer` (labels, layout, opacity); shared by `ChartView` and `ChartPainter.axisTransition`
 
 ### Changed
 
@@ -28,7 +28,7 @@ English | [简体中文](CHANGELOG.zh-CN.md)
 
 ### Fixed
 
-- Rapid consecutive legend toggles no longer make the Y-axis transition jump: a new transition starts from the currently rendered interpolated layout instead of the previous transition's target
+- Rapid consecutive legend toggles no longer make the Y-axis transition jump: a new transition starts from the currently rendered interpolated layout and captures the currently visible tick/grid layers (including immediate-switch ticks pinned at target positions and the crossfade opacities), fading those layers out from their current positions while the new target fades in
 - Tapping the Tooltip card in `TooltipDismissMode.alwaysShow` no longer passes through to the chart and selects another data point; the card absorbs taps in both dismiss modes
 - Single-Y-axis fallback to all bound series now happens only when every bound series is hidden; a visible series with no finite values keeps the empty axis range `0..1` instead of borrowing hidden series data
 - Axis pointer highlight points now use the line series' `symbolShape` (circle / square / triangle / diamond) and scale with `symbolSize` instead of always drawing circles
