@@ -336,6 +336,54 @@ void main() {
       expect(middle.top, closeTo(-2.5, 1e-9));
       expect(middle.isOuterNegative, isTrue);
     });
+
+    test('later members below the visibility threshold do not block outer corner flags', () {
+      const ChartOption positiveOption = ChartOption(
+        xAxes: axes,
+        series: <SeriesOption>[
+          BarSeriesOption(name: 'A', data: <num>[10], stack: 's'),
+          BarSeriesOption(name: 'B', data: <num>[10], stack: 's'),
+        ],
+      );
+      SeriesStackResolver resolver = SeriesStackResolver(
+        option: positiveOption,
+        fromData: const <List<num?>>[],
+        progress: 1,
+        visibility: const <double>[1.0, 0.0005],
+      );
+      expect(resolver.resolve(0, 0).isOuterPositive, isTrue);
+      resolver = SeriesStackResolver(
+        option: positiveOption,
+        fromData: const <List<num?>>[],
+        progress: 1,
+        visibility: const <double>[1.0, 0.002],
+      );
+      expect(resolver.resolve(0, 0).isOuterPositive, isFalse);
+      expect(resolver.resolve(1, 0).isOuterPositive, isTrue);
+
+      const ChartOption negativeOption = ChartOption(
+        xAxes: axes,
+        series: <SeriesOption>[
+          BarSeriesOption(name: 'A', data: <num>[-10], stack: 's'),
+          BarSeriesOption(name: 'B', data: <num>[-10], stack: 's'),
+        ],
+      );
+      resolver = SeriesStackResolver(
+        option: negativeOption,
+        fromData: const <List<num?>>[],
+        progress: 1,
+        visibility: const <double>[1.0, 0.0005],
+      );
+      expect(resolver.resolve(0, 0).isOuterNegative, isTrue);
+      resolver = SeriesStackResolver(
+        option: negativeOption,
+        fromData: const <List<num?>>[],
+        progress: 1,
+        visibility: const <double>[1.0, 0.002],
+      );
+      expect(resolver.resolve(0, 0).isOuterNegative, isFalse);
+      expect(resolver.resolve(1, 0).isOuterNegative, isTrue);
+    });
   });
 
   group('stacked layout and bar slots', () {
@@ -578,6 +626,54 @@ void main() {
         expect(rects[i].width, closeTo(20, 1e-9));
         expect(rects[i + 2].width, closeTo(20, 1e-9));
         expect(rects[i].center.dx, closeTo(rects[i + 2].center.dx, 1e-9));
+      }
+    });
+
+    test('outer corner rounding ignores later members below the visibility threshold', () {
+      const ChartOption option = ChartOption(
+        xAxes: axes,
+        series: <SeriesOption>[
+          BarSeriesOption(name: 'A', data: <num>[10, 10], stack: 's', barRadius: 4),
+          BarSeriesOption(name: 'B', data: <num>[30, 30], stack: 's', barRadius: 4),
+        ],
+      );
+      ChartPainter painterWithVisibility(List<double> visibility) {
+        return ChartPainter(
+          option: option,
+          layout: _layoutOf(option),
+          labelStyle: const TextStyle(fontSize: 11),
+          dataLabelBaseStyle: const TextStyle(fontSize: 11),
+          gridColor: const Color(0xFFE0E0E0),
+          crosshairColor: const Color(0xFF888888),
+          surfaceColor: const Color(0xFFFFFFFF),
+          textScaler: TextScaler.noScaling,
+          textDirection: TextDirection.ltr,
+          visibility: visibility,
+        );
+      }
+
+      List<RRect> rrectsOf(List<double> visibility) {
+        final _RecordingCanvas canvas = _paint(painterWithVisibility(visibility));
+        return <RRect>[
+          for (final Invocation call in canvas.calls)
+            if (call.memberName == #drawRRect) call.positionalArguments[0] as RRect,
+        ];
+      }
+
+      // B 因子 0.0005 低于绘制阈值被跳过，A 成为实际最外层正段，仍需圆顶部。
+      final List<RRect> hiddenLater = rrectsOf(const <double>[1.0, 0.0005]);
+      expect(hiddenLater.length, 2);
+      for (final RRect rrect in hiddenLater) {
+        expect(rrect.tlRadiusX, greaterThan(0));
+        expect(rrect.trRadiusX, greaterThan(0));
+        expect(rrect.blRadiusX, 0);
+      }
+      // B 因子 0.002 高于阈值会绘制，A 是内部段直角，B 为最外层圆顶部。
+      final List<RRect> visibleLater = rrectsOf(const <double>[1.0, 0.002]);
+      expect(visibleLater.length, 4);
+      for (int i = 0; i < 2; i++) {
+        expect(visibleLater[i].tlRadiusX, 0);
+        expect(visibleLater[i + 2].tlRadiusX, greaterThan(0));
       }
     });
 

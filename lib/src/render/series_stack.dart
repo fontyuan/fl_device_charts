@@ -130,6 +130,12 @@ class SeriesStackResolver {
 
   bool _hasLaterSameSign(List<int> members, int start, int dataIndex, {required bool positive}) {
     for (int k = start; k < members.length; k++) {
+      final double laterVisibility =
+          LabelGeometry.visibilityFactor(visibility: visibility, seriesIndex: members[k]);
+      // 绘制层会跳过显隐因子 <= labelVisibilityEpsilon 的系列；不可见的后序段不应挡住外层圆角。
+      if (laterVisibility <= labelVisibilityEpsilon) {
+        continue;
+      }
       final double contribution = _contributionAt(members[k], dataIndex);
       if (positive ? contribution > 0 : contribution < 0) {
         return true;
