@@ -9,8 +9,8 @@ English | [简体中文](CHANGELOG.zh-CN.md)
 - Stacked line and bar series via `SeriesOption.stack` (`String?`, default `null`; `null` / empty string does not stack): same-kind series sharing `xAxisIndex`, `yAxisIndex` and a non-empty `stack` id form a group in declaration order; line and bar series never stack together
   - Positive and negative values accumulate separately (ECharts `samesign`); `null` / non-finite points stay gaps and contribute 0 to later series
   - Stacked lines with `area: true` fill between their cumulative line and the previous same-sign cumulative line (first series down to 0), including smooth curves
-  - Stacked bars share one bar slot per group on an X axis; only the outermost segment per category is rounded using its own `barRadius`
-  - Y axis ranges use per-category cumulative positive/negative totals; Tooltip, data labels and `ChartLabelData.value` keep raw series values
+  - Stacked bars share one bar slot per group on an X axis and use the minimum non-null `barWidth` among group members; only the outermost segment per category is rounded using its own `barRadius`
+  - Y axis ranges use cumulative positive/negative totals across all categories for visible series (`dataZoom` does not rescale Y axes); Tooltip, data labels and `ChartLabelData.value` keep raw series values
 - Stacked bar and stacked line + area demos in the example app
 - Tooltip dismiss behavior: `TooltipDismissMode` (`tapOutside` / `alwaysShow`) and `TooltipOption.dismissMode`, default `TooltipDismissMode.tapOutside`
   - `tapOutside` wraps the Tooltip card in a `TapRegion`: tapping the card keeps the Tooltip; any pointer-down outside the card (plot margins, legend, slider, other widgets, app bar) hides it and clears the crosshair and highlights. Tapping another plot point closes the old Tooltip and opens a new one for that hit
@@ -34,6 +34,9 @@ English | [简体中文](CHANGELOG.zh-CN.md)
 
 ### Fixed
 
+- Stacked pointer hit-testing now uses the cumulative geometry at the current animation progress and visibility, so tapping a stacked bar segment or stacked line point on dual X axes selects the correct axis and Tooltip group
+- Stacked group members with different explicit `barWidth` values now share the minimum non-null width, keeping segments, hit areas and data-label anchors aligned in one slot
+- Stacked animation channels and outermost-corner flags now follow the sign of the current animated contribution; a series targeting 0 keeps its previous `fromData` sign chain so negative/positive stacks no longer jump at the final frame (`10 → -10` values round the correct outer end)
 - Stacked legend hide/show no longer makes upper lines shoot outside the plot: charts containing stacked series synchronize the visibility animation (2× `legendAnimationDuration`, `easeInOutCubic`) with the Y-axis range transition, so stacked geometry and axis range interpolate on the same curve
 - Rapid consecutive legend toggles no longer make the Y-axis transition jump: a new transition starts from the currently rendered interpolated layout and captures the currently visible tick/grid layers (including immediate-switch ticks pinned at target positions and the crossfade opacities), fading those layers out from their current positions while the new target fades in
 - Tapping the Tooltip card in `TooltipDismissMode.alwaysShow` no longer passes through to the chart and selects another data point; the card absorbs taps in both dismiss modes
