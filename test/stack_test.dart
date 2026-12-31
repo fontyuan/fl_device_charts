@@ -310,8 +310,8 @@ void main() {
       const ChartOption option = ChartOption(
         xAxes: axes,
         series: <SeriesOption>[
-          BarSeriesOption(name: 'A', data: <num>[-10, -20], stack: 'neg'),
-          BarSeriesOption(name: 'B', data: <num>[-30, -40], stack: 'neg'),
+          BarSeriesOption(name: 'A', data: <num>[-10, -20], stack: 'neg', barRadius: 4),
+          BarSeriesOption(name: 'B', data: <num>[-30, -40], stack: 'neg', barRadius: 4),
         ],
       );
       await _pump(tester, option);
