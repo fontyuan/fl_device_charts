@@ -222,6 +222,7 @@ class ChartPainter extends CustomPainter {
             barLayout.counts[series.xAxisIndex] ?? 1,
             factor,
             stackResolver,
+            barLayout.barWidths[i],
           );
         case LineSeriesOption():
           _paintLineSeries(canvas, series, color, i, xAxis, yAxis, stackResolver);
@@ -497,6 +498,7 @@ class ChartPainter extends CustomPainter {
     int slotCount,
     double factor,
     SeriesStackResolver stackResolver,
+    double? barWidthOverride,
   ) {
     final int length = math.min(xAxis.totalCount, series.data.length);
     if (length <= 0 || xAxis.bandStep <= 0 || slotCount <= 0 || xAxis.visibleCount <= 0) {
@@ -521,6 +523,7 @@ class ChartPainter extends CustomPainter {
           slot: slot,
           slotCount: slotCount,
           plotRect: layout.plotRect,
+          barWidthOverride: barWidthOverride,
         );
         if (rect.width <= 0 || rect.height <= 0) {
           continue;
@@ -551,6 +554,7 @@ class ChartPainter extends CustomPainter {
         slot: slot,
         slotCount: slotCount,
         plotRect: layout.plotRect,
+        barWidthOverride: barWidthOverride,
       );
       if (rect.width <= 0 || rect.height <= 0) {
         continue;

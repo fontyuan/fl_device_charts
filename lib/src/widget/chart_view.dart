@@ -394,6 +394,12 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
   int? _pickAxisForPointer(Offset localPosition, ChartLayout layout) {
     final ChartOption option = widget.option;
     final BarSlotLayout barLayout = computeBarSlotLayout(option);
+    final SeriesStackResolver stackResolver = SeriesStackResolver(
+      option: option,
+      fromData: _fromData,
+      progress: _dataProgress.value,
+      visibility: _visibility,
+    );
     final List<int> order = seriesDrawOrder(option);
     for (int oi = order.length - 1; oi >= 0; oi--) {
       final int seriesIndex = order[oi];
@@ -424,26 +430,47 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
       if (animated == null) {
         continue;
       }
+      final bool stacked = isStackedSeries(series);
+      final StackedValue? stackedValue =
+          stacked ? stackResolver.resolve(seriesIndex, dataIndex) : null;
       if (series is BarSeriesOption) {
-        if (animated == 0) {
-          continue;
+        final Rect rect;
+        if (stacked) {
+          rect = LabelGeometry.stackedBarRect(
+            series: series,
+            dataIndex: dataIndex,
+            baseValue: stackedValue!.base,
+            topValue: stackedValue.top,
+            xAxis: xAxis,
+            yAxis: yAxis,
+            slot: barLayout.slots[seriesIndex],
+            slotCount: barLayout.counts[series.xAxisIndex] ?? 1,
+            plotRect: layout.plotRect,
+            barWidthOverride: barLayout.barWidths[seriesIndex],
+          );
+        } else {
+          if (animated == 0) {
+            continue;
+          }
+          rect = LabelGeometry.barRect(
+            series: series,
+            dataIndex: dataIndex,
+            animatedValue: animated,
+            visibilityFactor: factor,
+            xAxis: xAxis,
+            yAxis: yAxis,
+            slot: barLayout.slots[seriesIndex],
+            slotCount: barLayout.counts[series.xAxisIndex] ?? 1,
+            plotRect: layout.plotRect,
+            barWidthOverride: barLayout.barWidths[seriesIndex],
+          );
         }
-        final Rect rect = LabelGeometry.barRect(
-          series: series,
-          dataIndex: dataIndex,
-          animatedValue: animated,
-          visibilityFactor: factor,
-          xAxis: xAxis,
-          yAxis: yAxis,
-          slot: barLayout.slots[seriesIndex],
-          slotCount: barLayout.counts[series.xAxisIndex] ?? 1,
-          plotRect: layout.plotRect,
-        );
         if (rect.width > 0 && rect.height > 0 && rect.inflate(2).contains(localPosition)) {
           return series.xAxisIndex;
         }
       } else if (series is LineSeriesOption) {
-        final Offset point = Offset(xAxis.xOf(dataIndex), yAxis.yOf(animated));
+        final double plottedValue = stacked ? stackedValue!.top : animated;
+        final Offset point = Offset(xAxis.xOf(dataIndex), yAxis.yOf(plottedValue));
         final double hitRadius = math.max(series.symbolSize + 6, 14);
         if (point.dy >= layout.plotRect.top - hitRadius &&
             point.dy <= layout.plotRect.bottom + hitRadius &&

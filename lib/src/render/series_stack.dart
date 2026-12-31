@@ -50,16 +50,44 @@ class StackedValue {
   /// 堆叠后的值（包含自身贡献；折线/柱体的上边界）。
   final double top;
 
-  /// 正值堆叠中外层（最接近顶部的可见贡献段）用于圆角。
+  /// 当前正值链最外层（最接近顶部的可见贡献段）用于圆角。
   final bool isOuterPositive;
 
-  /// 负值堆叠中外层（最接近底部的可见贡献段）用于圆角。
+  /// 当前负值链最外层（最接近底部的可见贡献段）用于圆角。
   final bool isOuterNegative;
+}
+
+/// 堆叠正/负通道的唯一累加器：图表 Y 轴范围与 [SeriesStackResolver] 共用，
+/// 避免两处各自实现正负分别累计的规则。
+class StackAccumulator {
+  /// 正值通道累计值。
+  double positive = 0;
+
+  /// 负值通道累计值（始终 <= 0）。
+  double negative = 0;
+
+  /// 把当前贡献累加到对应符号的通道，返回加入后的基线与累计值。
+  ///
+  /// 贡献 > 0 走正链、< 0 走负链；贡献 == 0 默认归正链，调用方可通过
+  /// [preferNegativeWhenZero] 让目标为 0 的过渡保持在上一帧所在的负链，
+  /// 避免链切换导致基线/折线点跳变。
+  StackedValue add(double contribution, {bool preferNegativeWhenZero = false}) {
+    final bool positiveChain = contribution > 0 || (contribution == 0 && !preferNegativeWhenZero);
+    final double base = positiveChain ? positive : negative;
+    if (contribution > 0) {
+      positive += contribution;
+    } else if (contribution < 0) {
+      negative += contribution;
+    }
+    final double top = positiveChain ? positive : negative;
+    return StackedValue(base: base, top: top);
+  }
 }
 
 /// 把动画后的原始值按 `stack` 分组累加：正值、负值各自累计（ECharts samesign 语义）。
 ///
-/// 每个系列的贡献为其当前动画值乘以显隐因子，因此图例显隐动画中其它堆叠段会平滑重排。
+/// 每个系列的贡献为其当前动画值乘以显隐因子；通道与最外层标记按当前贡献的正负决定，
+/// 目标为 0 时保持上一数据动画起点符号所在的通道，避免过渡到 0 时链切换跳变。
 class SeriesStackResolver {
   SeriesStackResolver({
     required this.option,
@@ -87,8 +115,28 @@ class SeriesStackResolver {
 
   final Map<int, List<int>> _membersOfSeries = <int, List<int>>{};
 
-  /// 该系列是否属于某个堆叠分组。
-  bool isStacked(int seriesIndex) => _membersOfSeries.containsKey(seriesIndex);
+  double _contributionAt(int memberIndex, int dataIndex) {
+    final SeriesOption member = option.series[memberIndex];
+    final double? animated = LabelGeometry.animatedValue(
+      fromData: fromData,
+      series: member,
+      seriesIndex: memberIndex,
+      dataIndex: dataIndex,
+      progress: progress,
+    );
+    final double factor = LabelGeometry.visibilityFactor(visibility: visibility, seriesIndex: memberIndex);
+    return (animated ?? 0) * factor;
+  }
+
+  bool _hasLaterSameSign(List<int> members, int start, int dataIndex, {required bool positive}) {
+    for (int k = start; k < members.length; k++) {
+      final double contribution = _contributionAt(members[k], dataIndex);
+      if (positive ? contribution > 0 : contribution < 0) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   /// 解析第 [seriesIndex] 个系列在 [dataIndex] 处的堆叠基线与累计值。
   ///
@@ -107,89 +155,43 @@ class SeriesStackResolver {
       return StackedValue(base: 0, top: animated ?? 0);
     }
 
-    double positive = 0;
-    double negative = 0;
+    final StackAccumulator totals = StackAccumulator();
     StackedValue? result;
     for (int memberOrder = 0; memberOrder < members.length; memberOrder++) {
       final int memberIndex = members[memberOrder];
       final SeriesOption member = option.series[memberIndex];
       final num? rawTarget = dataIndex < member.data.length ? member.data[dataIndex] : null;
       final bool finiteTarget = rawTarget != null && rawTarget.isFinite;
-      final double? animated = LabelGeometry.animatedValue(
-        fromData: fromData,
-        series: member,
-        seriesIndex: memberIndex,
-        dataIndex: dataIndex,
-        progress: progress,
-      );
-      final double factor = LabelGeometry.visibilityFactor(visibility: visibility, seriesIndex: memberIndex);
-      final double contribution = (animated ?? 0) * factor;
-      final double base;
-      final double top;
-      if (finiteTarget && rawTarget > 0) {
-        base = positive;
-        positive += contribution;
-        top = positive;
-      } else if (finiteTarget && rawTarget < 0) {
-        base = negative;
-        negative += contribution;
-        top = negative;
-      } else if (finiteTarget) {
-        // 目标值为 0：动画过渡期仍按当前插值正负参与累计，最终收敛为当前正值链顶端。
-        if (contribution > 0) {
-          base = positive;
-          positive += contribution;
-          top = positive;
-        } else if (contribution < 0) {
-          base = negative;
-          negative += contribution;
-          top = negative;
-        } else {
-          base = positive;
-          top = positive;
+      final double contribution = _contributionAt(memberIndex, dataIndex);
+      bool preferNegativeWhenZero = false;
+      if (contribution == 0 && finiteTarget) {
+        final num value = rawTarget;
+        if (value < 0) {
+          preferNegativeWhenZero = true;
+        } else if (value == 0) {
+          final num? previous = memberIndex < fromData.length &&
+                  dataIndex < fromData[memberIndex].length
+              ? fromData[memberIndex][dataIndex]
+              : null;
+          preferNegativeWhenZero = previous != null && previous.isFinite && previous < 0;
         }
-      } else {
-        base = positive;
-        top = positive;
       }
+      final StackedValue stacked = totals.add(
+        contribution,
+        preferNegativeWhenZero: preferNegativeWhenZero,
+      );
 
       if (memberIndex == seriesIndex) {
         bool outerPositive = false;
         bool outerNegative = false;
-        if (finiteTarget && rawTarget > 0) {
-          outerPositive = true;
-          for (int k = memberOrder + 1; k < members.length; k++) {
-            final int laterIndex = members[k];
-            final SeriesOption later = option.series[laterIndex];
-            final num? laterRaw = dataIndex < later.data.length ? later.data[dataIndex] : null;
-            final double laterFactor = LabelGeometry.visibilityFactor(visibility: visibility, seriesIndex: laterIndex);
-            if (laterRaw != null &&
-                laterRaw.isFinite &&
-                laterRaw > 0 &&
-                laterFactor > labelVisibilityEpsilon) {
-              outerPositive = false;
-              break;
-            }
-          }
-        } else if (finiteTarget && rawTarget < 0) {
-          outerNegative = true;
-          for (int k = memberOrder + 1; k < members.length; k++) {
-            final int laterIndex = members[k];
-            final SeriesOption later = option.series[laterIndex];
-            final num? laterRaw = dataIndex < later.data.length ? later.data[dataIndex] : null;
-            final double laterFactor = LabelGeometry.visibilityFactor(visibility: visibility, seriesIndex: laterIndex);
-            if (laterRaw != null &&
-                laterRaw.isFinite &&
-                laterRaw < 0 &&
-                laterFactor > labelVisibilityEpsilon) {
-              outerNegative = false;
-              break;
-            }
-          }
+        if (contribution > 0) {
+          outerPositive = !_hasLaterSameSign(members, memberOrder + 1, dataIndex, positive: true);
+        } else if (contribution < 0) {
+          outerNegative = !_hasLaterSameSign(members, memberOrder + 1, dataIndex, positive: false);
         }
         result = StackedValue(
-          base: base,
-          top: top,
+          base: stacked.base,
+          top: stacked.top,
           isOuterPositive: outerPositive,
           isOuterNegative: outerNegative,
         );

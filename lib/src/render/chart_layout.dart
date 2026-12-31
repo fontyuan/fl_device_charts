@@ -281,31 +281,26 @@ ChartLayout computeChartLayout({
         maxLength = math.max(maxLength, option.series[seriesIndex].data.length);
       }
       for (int k = 0; k < maxLength; k++) {
-        double positive = 0;
-        double negative = 0;
+        final StackAccumulator totals = StackAccumulator();
         bool anyFinite = false;
         for (final int seriesIndex in members) {
           final List<num?> data = option.series[seriesIndex].data;
           final num? value = k < data.length ? data[k] : null;
           if (value != null && value.isFinite) {
             anyFinite = true;
-            if (value > 0) {
-              positive += value.toDouble();
-            } else if (value < 0) {
-              negative += value.toDouble();
-            }
+            totals.add(value.toDouble());
           }
         }
         if (!anyFinite) {
           continue;
         }
-        if (positive > 0) {
-          values.add(positive);
+        if (totals.positive > 0) {
+          values.add(totals.positive);
         }
-        if (negative < 0) {
-          values.add(negative);
+        if (totals.negative < 0) {
+          values.add(totals.negative);
         }
-        if (positive <= 0 && negative >= 0) {
+        if (totals.positive <= 0 && totals.negative >= 0) {
           values.add(0);
         }
       }

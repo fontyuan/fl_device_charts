@@ -161,6 +161,29 @@ class LabelGeometry {
   ///
   /// `animatedValue == 0` 时得到零基线处零高度矩形；
   /// `bandStep <= 0` / `slotCount <= 0` / `barWidth <= 0` / 轴为空时返回 [Rect.zero]。
+  /// [barWidthOverride] 用于堆叠组统一组内柱宽（见 [BarSlotLayout.barWidths]）。
+  static ({double barWidth, double centerX})? _barSlotGeometry({
+    required double? requestedBarWidth,
+    required XAxisLayout xAxis,
+    required int dataIndex,
+    required int slot,
+    required int slotCount,
+  }) {
+    final double bandStep = xAxis.bandStep;
+    if (xAxis.totalCount <= 0 || bandStep <= 0 || slotCount <= 0) {
+      return null;
+    }
+    final double defaultWidth = bandStep * 0.64 / slotCount;
+    final double maxWidth = bandStep * 0.8 / slotCount;
+    final double barWidth = math.min(requestedBarWidth ?? defaultWidth, maxWidth);
+    if (barWidth <= 0) {
+      return null;
+    }
+    final double groupWidth = barWidth * slotCount;
+    final double centerX = xAxis.xOf(dataIndex) - groupWidth / 2 + barWidth * (slot + 0.5);
+    return (barWidth: barWidth, centerX: centerX);
+  }
+
   static Rect barRect({
     required BarSeriesOption series,
     required int dataIndex,
@@ -171,19 +194,20 @@ class LabelGeometry {
     required int slot,
     required int slotCount,
     required Rect plotRect,
+    double? barWidthOverride,
   }) {
-    final double bandStep = xAxis.bandStep;
-    if (xAxis.totalCount <= 0 || bandStep <= 0 || slotCount <= 0) {
+    final ({double barWidth, double centerX})? geometry = _barSlotGeometry(
+      requestedBarWidth: barWidthOverride ?? series.barWidth,
+      xAxis: xAxis,
+      dataIndex: dataIndex,
+      slot: slot,
+      slotCount: slotCount,
+    );
+    if (geometry == null) {
       return Rect.zero;
     }
-    final double defaultWidth = bandStep * 0.64 / slotCount;
-    final double maxWidth = bandStep * 0.8 / slotCount;
-    final double barWidth = math.min(series.barWidth ?? defaultWidth, maxWidth);
-    if (barWidth <= 0) {
-      return Rect.zero;
-    }
-    final double groupWidth = barWidth * slotCount;
-    final double centerX = xAxis.xOf(dataIndex) - groupWidth / 2 + barWidth * (slot + 0.5);
+    final double barWidth = geometry.barWidth;
+    final double centerX = geometry.centerX;
     final double zeroY = yAxis.yOf(0).clamp(plotRect.top, plotRect.bottom).toDouble();
     double valueY = yAxis.yOf(animatedValue).clamp(plotRect.top, plotRect.bottom).toDouble();
     valueY = zeroY + (valueY - zeroY) * visibilityFactor;
@@ -206,19 +230,20 @@ class LabelGeometry {
     required int slot,
     required int slotCount,
     required Rect plotRect,
+    double? barWidthOverride,
   }) {
-    final double bandStep = xAxis.bandStep;
-    if (xAxis.totalCount <= 0 || bandStep <= 0 || slotCount <= 0) {
+    final ({double barWidth, double centerX})? geometry = _barSlotGeometry(
+      requestedBarWidth: barWidthOverride ?? series.barWidth,
+      xAxis: xAxis,
+      dataIndex: dataIndex,
+      slot: slot,
+      slotCount: slotCount,
+    );
+    if (geometry == null) {
       return Rect.zero;
     }
-    final double defaultWidth = bandStep * 0.64 / slotCount;
-    final double maxWidth = bandStep * 0.8 / slotCount;
-    final double barWidth = math.min(series.barWidth ?? defaultWidth, maxWidth);
-    if (barWidth <= 0) {
-      return Rect.zero;
-    }
-    final double groupWidth = barWidth * slotCount;
-    final double centerX = xAxis.xOf(dataIndex) - groupWidth / 2 + barWidth * (slot + 0.5);
+    final double barWidth = geometry.barWidth;
+    final double centerX = geometry.centerX;
     final double baseY = yAxis.yOf(baseValue).clamp(plotRect.top, plotRect.bottom).toDouble();
     final double topY = yAxis.yOf(topValue).clamp(plotRect.top, plotRect.bottom).toDouble();
     final double top = math.min(baseY, topY);

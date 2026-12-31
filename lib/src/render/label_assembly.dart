@@ -98,6 +98,7 @@ List<LabelItemPlan> buildVisibleLabelItems({
             slot: barLayout.slots[seriesIndex],
             slotCount: barLayout.counts[series.xAxisIndex] ?? 1,
             plotRect: layout.plotRect,
+            barWidthOverride: barLayout.barWidths[seriesIndex],
           );
         } else {
           anchor = LabelGeometry.barRect(
@@ -110,6 +111,7 @@ List<LabelItemPlan> buildVisibleLabelItems({
             slot: barLayout.slots[seriesIndex],
             slotCount: barLayout.counts[series.xAxisIndex] ?? 1,
             plotRect: layout.plotRect,
+            barWidthOverride: barLayout.barWidths[seriesIndex],
           );
         }
       } else if (series is LineSeriesOption) {
