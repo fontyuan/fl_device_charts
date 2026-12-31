@@ -6,6 +6,7 @@ import 'package:fl_device_charts/src/render/chart_layout.dart';
 import 'package:fl_device_charts/src/render/label_assembly.dart';
 import 'package:fl_device_charts/src/render/label_geometry.dart';
 import 'package:fl_device_charts/src/render/series_order.dart';
+import 'package:fl_device_charts/src/render/series_stack.dart';
 import 'package:fl_device_charts/src/render/shape_geometry.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -116,11 +117,18 @@ class ChartPainter extends CustomPainter {
     final AxisTransition? transition = axisTransition?.isActive == true ? axisTransition : null;
     final Map<int, List<AxisTickLayer>>? tickLayers = transition?.visualLayers;
     _paintGrid(canvas, tickLayers);
-    _paintSeries(canvas);
+    // 堆叠解析必须按当前动画进度重建，不能缓存进 painter 字段（动画期间由 repaint 驱动，不会重建 painter）。
+    final SeriesStackResolver stackResolver = SeriesStackResolver(
+      option: option,
+      fromData: fromData,
+      progress: _progress,
+      visibility: visibility,
+    );
+    _paintSeries(canvas, stackResolver);
     _paintYAxisLabels(canvas, tickLayers);
     _paintXAxisLabels(canvas);
     _paintAxisNames(canvas);
-    _paintCrosshair(canvas);
+    _paintCrosshair(canvas, stackResolver);
   }
 
   Color _withOpacity(Color color, double opacity) {
@@ -182,7 +190,7 @@ class ChartPainter extends CustomPainter {
     }
   }
 
-  void _paintSeries(Canvas canvas) {
+  void _paintSeries(Canvas canvas, SeriesStackResolver stackResolver) {
     canvas.save();
     canvas.clipRect(layout.plotRect);
 
@@ -213,9 +221,11 @@ class ChartPainter extends CustomPainter {
             barLayout.slots[i],
             barLayout.counts[series.xAxisIndex] ?? 1,
             factor,
+            stackResolver,
+            barLayout.barWidths[i],
           );
         case LineSeriesOption():
-          _paintLineSeries(canvas, series, color, i, xAxis, yAxis);
+          _paintLineSeries(canvas, series, color, i, xAxis, yAxis, stackResolver);
       }
       for (final _CanvasLabelPlan plan in labelPlans) {
         if (plan.key.seriesIndex == i && keptLabels.contains(plan.key)) {
@@ -308,6 +318,7 @@ class ChartPainter extends CustomPainter {
     int seriesIndex,
     XAxisLayout xAxis,
     YAxisLayout yAxis,
+    SeriesStackResolver stackResolver,
   ) {
     final int length = math.min(xAxis.totalCount, series.data.length);
     if (length <= 0 || xAxis.visibleCount <= 0) {
@@ -319,20 +330,36 @@ class ChartPainter extends CustomPainter {
     if (start > end) {
       return;
     }
+    final bool stacked = isStackedSeries(series);
     final List<List<Offset>> segments = <List<Offset>>[];
+    final List<List<Offset>> areaBaseSegments = <List<Offset>>[];
     final List<Offset> symbols = <Offset>[];
     List<Offset> current = <Offset>[];
+    List<Offset> currentBase = <Offset>[];
 
     for (int i = start; i <= end; i++) {
-      final double? value = _animatedValue(seriesIndex, i);
-      if (value == null) {
+      final double? animated = _animatedValue(seriesIndex, i);
+      if (animated == null) {
         if (current.isNotEmpty) {
           segments.add(current);
+          if (stacked) {
+            areaBaseSegments.add(currentBase);
+          }
           current = <Offset>[];
+          currentBase = <Offset>[];
         }
         continue;
       }
-      final Offset point = Offset(xAxis.xOf(i), yAxis.yOf(value));
+      final double x = xAxis.xOf(i);
+      final double value;
+      if (stacked) {
+        final StackedValue stackedValue = stackResolver.resolve(seriesIndex, i);
+        value = stackedValue.top;
+        currentBase.add(Offset(x, yAxis.yOf(stackedValue.base)));
+      } else {
+        value = animated;
+      }
+      final Offset point = Offset(x, yAxis.yOf(value));
       current.add(point);
       if (xAxis.isVisible(i)) {
         symbols.add(point);
@@ -340,13 +367,20 @@ class ChartPainter extends CustomPainter {
     }
     if (current.isNotEmpty) {
       segments.add(current);
+      if (stacked) {
+        areaBaseSegments.add(currentBase);
+      }
     }
     if (segments.isEmpty) {
       return;
     }
 
     if (series.area) {
-      _paintArea(canvas, segments, color, series.smooth, yAxis);
+      if (stacked) {
+        _paintStackedArea(canvas, segments, areaBaseSegments, color, series.smooth);
+      } else {
+        _paintArea(canvas, segments, color, series.smooth, yAxis);
+      }
     }
 
     final Paint linePaint = Paint()
@@ -371,6 +405,32 @@ class ChartPainter extends CustomPainter {
       for (final Offset point in symbols) {
         _paintSymbol(canvas, point, series.symbolSize, shape, symbolPaint);
       }
+    }
+  }
+
+  /// 堆叠折线/面积：每个系列的面积填充在其累计线与前序同号累计线之间（层带）。
+  void _paintStackedArea(
+    Canvas canvas,
+    List<List<Offset>> topSegments,
+    List<List<Offset>> baseSegments,
+    Color color,
+    bool smooth,
+  ) {
+    final Paint paint = Paint()
+      ..color = color.withValues(alpha: color.a * 0.14)
+      ..style = PaintingStyle.fill;
+    for (int s = 0; s < topSegments.length; s++) {
+      final List<Offset> top = topSegments[s];
+      if (top.length < 2 || s >= baseSegments.length) {
+        continue;
+      }
+      final List<Offset> base = baseSegments[s];
+      final Path path = Path()..moveTo(top.first.dx, top.first.dy);
+      _appendCurve(path, top, smooth);
+      path.lineTo(base.last.dx, base.last.dy);
+      _appendCurve(path, base.reversed.toList(), smooth);
+      path.close();
+      canvas.drawPath(path, paint);
     }
   }
 
@@ -404,11 +464,17 @@ class ChartPainter extends CustomPainter {
 
   Path _buildLinePath(List<Offset> points, {required bool smooth}) {
     final Path path = Path()..moveTo(points.first.dx, points.first.dy);
+    _appendCurve(path, points, smooth);
+    return path;
+  }
+
+  /// 假设 [path] 当前已移动到 `points.first`，追加经过 `points` 的折线/平滑曲线。
+  void _appendCurve(Path path, List<Offset> points, bool smooth) {
     if (!smooth || points.length < 3) {
       for (int i = 1; i < points.length; i++) {
         path.lineTo(points[i].dx, points[i].dy);
       }
-      return path;
+      return;
     }
     for (int i = 0; i < points.length - 1; i++) {
       final Offset p0 = i == 0 ? points[i] : points[i - 1];
@@ -419,7 +485,6 @@ class ChartPainter extends CustomPainter {
       final Offset cp2 = Offset(p2.dx - (p3.dx - p1.dx) / 6, p2.dy - (p3.dy - p1.dy) / 6);
       path.cubicTo(cp1.dx, cp1.dy, cp2.dx, cp2.dy, p2.dx, p2.dy);
     }
-    return path;
   }
 
   void _paintBarSeries(
@@ -432,6 +497,8 @@ class ChartPainter extends CustomPainter {
     int slot,
     int slotCount,
     double factor,
+    SeriesStackResolver stackResolver,
+    double? barWidthOverride,
   ) {
     final int length = math.min(xAxis.totalCount, series.data.length);
     if (length <= 0 || xAxis.bandStep <= 0 || slotCount <= 0 || xAxis.visibleCount <= 0) {
@@ -442,8 +509,37 @@ class ChartPainter extends CustomPainter {
       ..style = PaintingStyle.fill;
     final int start = math.max(0, xAxis.firstIndex);
     final int end = math.min(length - 1, xAxis.lastIndex);
-
+    final bool stacked = isStackedSeries(series);
     for (int i = start; i <= end; i++) {
+      if (stacked) {
+        final StackedValue stackedValue = stackResolver.resolve(seriesIndex, i);
+        final Rect rect = LabelGeometry.stackedBarRect(
+          series: series,
+          dataIndex: i,
+          baseValue: stackedValue.base,
+          topValue: stackedValue.top,
+          xAxis: xAxis,
+          yAxis: yAxis,
+          slot: slot,
+          slotCount: slotCount,
+          plotRect: layout.plotRect,
+          barWidthOverride: barWidthOverride,
+        );
+        if (rect.width <= 0 || rect.height <= 0) {
+          continue;
+        }
+        final double radius = math.max(0, math.min(series.barRadius, math.min(rect.width, rect.height) / 2));
+        final Radius corner = Radius.circular(radius);
+        final RRect rrect = RRect.fromRectAndCorners(
+          rect,
+          topLeft: stackedValue.isOuterPositive ? corner : Radius.zero,
+          topRight: stackedValue.isOuterPositive ? corner : Radius.zero,
+          bottomLeft: stackedValue.isOuterNegative ? corner : Radius.zero,
+          bottomRight: stackedValue.isOuterNegative ? corner : Radius.zero,
+        );
+        canvas.drawRRect(rrect, paint);
+        continue;
+      }
       final double? value = _animatedValue(seriesIndex, i);
       if (value == null || value == 0) {
         continue;
@@ -458,6 +554,7 @@ class ChartPainter extends CustomPainter {
         slot: slot,
         slotCount: slotCount,
         plotRect: layout.plotRect,
+        barWidthOverride: barWidthOverride,
       );
       if (rect.width <= 0 || rect.height <= 0) {
         continue;
@@ -550,7 +647,7 @@ class ChartPainter extends CustomPainter {
     }
   }
 
-  void _paintCrosshair(Canvas canvas) {
+  void _paintCrosshair(Canvas canvas, SeriesStackResolver stackResolver) {
     final Paint linePaint = Paint()
       ..color = crosshairColor
       ..strokeWidth = 1
@@ -598,7 +695,8 @@ class ChartPainter extends CustomPainter {
         continue;
       }
       final YAxisLayout yAxis = layout.yAxes[series.yAxisIndex];
-      final double pointY = yAxis.yOf(value);
+      final double plottedValue = isStackedSeries(series) ? stackResolver.resolve(i, index).top : value;
+      final double pointY = yAxis.yOf(plottedValue);
       if (pointY < layout.plotRect.top - 0.5 || pointY > layout.plotRect.bottom + 0.5) {
         continue;
       }

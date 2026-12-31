@@ -6,6 +6,12 @@
 
 ### 新增
 
+- 通过 `SeriesOption.stack`（`String?`，默认 `null`；`null` / 空字符串不堆叠）支持堆叠折线与堆叠柱状图：同类型、同 `xAxisIndex` / `yAxisIndex` 且同非空 `stack` 值的系列按声明顺序组成一组；折线与柱状不混堆
+  - 正值与负值分别累计（ECharts `samesign` 语义）；`null` / 非有限点保持断点并对后续系列贡献 0
+  - 堆叠折线 `area: true` 时填充在该系列累计线与同组前序同号累计线之间（第一个系列填充到 0），支持平滑曲线
+  - 堆叠柱在同一 X 轴上每组共享一个槽位，组内统一使用所有非空 `barWidth` 的最小值；每个类目只有最外段按自身 `barRadius` 圆角
+  - Y 轴范围按全部类目上可见系列的正 / 负累计总和极值计算（`dataZoom` 不改变 Y 轴范围）；Tooltip、数据标签与 `ChartLabelData.value` 保持原始值
+- 示例新增堆叠柱状图与堆叠折线 + 面积演示
 - Tooltip 关闭行为：`TooltipDismissMode`（`tapOutside` / `alwaysShow`）与 `TooltipOption.dismissMode`，默认 `TooltipDismissMode.tapOutside`
   - `tapOutside` 用 `TapRegion` 包住 Tooltip 卡片：点击卡片内部保持显示；在卡片外任意位置按下指针（绘图区留白、图例、滑块、其它组件、AppBar）都会隐藏 Tooltip 并清空十字线与高亮点。点击另一绘图区数据点会关闭旧 Tooltip 并为新命中打开新 Tooltip
   - `alwaysShow` 保持 Tooltip 显示，直到下一次点击绘图区或 `TooltipOption.show` 变为 false；平移与滑块操作不会清空激活选中。两种模式下卡片都会吸收落在自身的点击
@@ -28,6 +34,11 @@
 
 ### 修复
 
+- 修复堆叠系列点击命中测试按原始值几何判断导致双 X 轴选错轴的问题：命中改为使用当前动画进度与显隐下的累计几何（堆叠柱 `stackedBarRect`、堆叠折线累计 `top`），Tooltip 分组与 axisPointer 落到正确轴
+- 修复同一堆叠组内不同显式 `barWidth` 导致上下段、命中区域与数据标签锚点错位的问题：组内统一使用所有非空 `barWidth` 的最小值
+- 修复堆叠动画按目标值而非当前动画贡献选择正负通道与外层圆角的问题：通道与最外端标记改为按当前贡献符号判定，目标为 0 时依据 `fromData` 保持原符号通道，负/正堆叠过渡到 0 不再在最后一帧跳链，`10 → -10` 也只在正确的外端显示圆角
+- 修复显隐因子降到绘制阈值（`labelVisibilityEpsilon`）附近时外层圆角被不可见后序段短暂挡住的问题：后序成员显隐因子不高于阈值时不再参与外层判断，图例淡入淡出收尾阶段圆角不再闪烁
+- 修复堆叠系列在图例隐藏/恢复时上层折线飞出绘图区的问题：含堆叠系列的图表把显隐动画（`2× legendAnimationDuration`、`easeInOutCubic`）与 Y 轴范围过渡同步，使堆叠几何和坐标轴范围按同一进度变化
 - 快速连续切换图例时 Y 轴过渡不再跳变：新的过渡从当前实际渲染的插值布局续接，并捕获当前可见的刻度/网格层（包括大跨度即时切换固定在目标位置的刻度与交叉淡化透明度），这些层在原位置淡出、新目标刻度淡入，首帧绘制结果与上一帧一致
 - `TooltipDismissMode.alwaysShow` 下点击 Tooltip 卡片不再穿透到图表改选数据点；两种关闭模式下卡片都会吸收自身点击
 - 单 Y 轴回退到全部绑定系列的条件改为“全部绑定系列都被隐藏”；可见系列只含空值 / 非有限值时保持空轴 `0..1`，不再借用隐藏系列的数据

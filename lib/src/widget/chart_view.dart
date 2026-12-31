@@ -10,6 +10,7 @@ import 'package:fl_device_charts/src/render/label_assembly.dart';
 import 'package:fl_device_charts/src/render/label_geometry.dart';
 import 'package:fl_device_charts/src/render/legend_icon.dart';
 import 'package:fl_device_charts/src/render/series_order.dart';
+import 'package:fl_device_charts/src/render/series_stack.dart';
 import 'package:fl_device_charts/src/render/zoom_window.dart';
 import 'package:fl_device_charts/src/widget/label_layer.dart';
 import 'package:flutter/material.dart';
@@ -102,7 +103,7 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
   void initState() {
     super.initState();
     _dataController = AnimationController(vsync: this, duration: widget.animationDuration);
-    _visibilityController = AnimationController(vsync: this, duration: widget.legendAnimationDuration)
+    _visibilityController = AnimationController(vsync: this, duration: _visibilityDuration)
       ..value = 1;
     _axisController = AnimationController(vsync: this, duration: _axisTransitionDuration)
       ..value = 1
@@ -127,8 +128,8 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
     if (_dataController.duration != widget.animationDuration) {
       _dataController.duration = widget.animationDuration;
     }
-    if (_visibilityController.duration != widget.legendAnimationDuration) {
-      _visibilityController.duration = widget.legendAnimationDuration;
+    if (_visibilityController.duration != _visibilityDuration) {
+      _visibilityController.duration = _visibilityDuration;
     }
     if (_axisController.duration != _axisTransitionDuration) {
       _axisController.duration = _axisTransitionDuration;
@@ -199,6 +200,15 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
   Duration get _axisTransitionDuration =>
       Duration(microseconds: widget.legendAnimationDuration.inMicroseconds * 2);
 
+  bool get _hasStackedSeries => widget.option.series.any(isStackedSeries);
+
+  /// 堆叠几何依赖显隐因子，必须与 Y 轴范围过渡使用相同时长和缓动曲线，
+  /// 否则图例恢复底部堆叠系列时上层折线会先冲出尚未扩张的坐标轴范围。
+  Duration get _visibilityDuration =>
+      _hasStackedSeries ? _axisTransitionDuration : widget.legendAnimationDuration;
+
+  Curve get _visibilityCurve => _hasStackedSeries ? Curves.easeInOutCubic : Curves.easeOutCubic;
+
   void _runDataAnimation() {
     if (widget.animationDuration <= Duration.zero) {
       _dataController.value = 1;
@@ -208,7 +218,7 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
   }
 
   void _applyVisibility() {
-    final double t = Curves.easeOutCubic.transform(_visibilityController.value);
+    final double t = _visibilityCurve.transform(_visibilityController.value);
     for (int i = 0; i < _visibility.length; i++) {
       final double from = i < _visibilityFrom.length ? _visibilityFrom[i] : _visibility[i];
       final double to = i < _visibilityTo.length ? _visibilityTo[i] : _visibility[i];
@@ -384,6 +394,12 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
   int? _pickAxisForPointer(Offset localPosition, ChartLayout layout) {
     final ChartOption option = widget.option;
     final BarSlotLayout barLayout = computeBarSlotLayout(option);
+    final SeriesStackResolver stackResolver = SeriesStackResolver(
+      option: option,
+      fromData: _fromData,
+      progress: _dataProgress.value,
+      visibility: _visibility,
+    );
     final List<int> order = seriesDrawOrder(option);
     for (int oi = order.length - 1; oi >= 0; oi--) {
       final int seriesIndex = order[oi];
@@ -414,26 +430,47 @@ class _ChartViewState extends State<ChartView> with TickerProviderStateMixin {
       if (animated == null) {
         continue;
       }
+      final bool stacked = isStackedSeries(series);
+      final StackedValue? stackedValue =
+          stacked ? stackResolver.resolve(seriesIndex, dataIndex) : null;
       if (series is BarSeriesOption) {
-        if (animated == 0) {
-          continue;
+        final Rect rect;
+        if (stacked) {
+          rect = LabelGeometry.stackedBarRect(
+            series: series,
+            dataIndex: dataIndex,
+            baseValue: stackedValue!.base,
+            topValue: stackedValue.top,
+            xAxis: xAxis,
+            yAxis: yAxis,
+            slot: barLayout.slots[seriesIndex],
+            slotCount: barLayout.counts[series.xAxisIndex] ?? 1,
+            plotRect: layout.plotRect,
+            barWidthOverride: barLayout.barWidths[seriesIndex],
+          );
+        } else {
+          if (animated == 0) {
+            continue;
+          }
+          rect = LabelGeometry.barRect(
+            series: series,
+            dataIndex: dataIndex,
+            animatedValue: animated,
+            visibilityFactor: factor,
+            xAxis: xAxis,
+            yAxis: yAxis,
+            slot: barLayout.slots[seriesIndex],
+            slotCount: barLayout.counts[series.xAxisIndex] ?? 1,
+            plotRect: layout.plotRect,
+            barWidthOverride: barLayout.barWidths[seriesIndex],
+          );
         }
-        final Rect rect = LabelGeometry.barRect(
-          series: series,
-          dataIndex: dataIndex,
-          animatedValue: animated,
-          visibilityFactor: factor,
-          xAxis: xAxis,
-          yAxis: yAxis,
-          slot: barLayout.slots[seriesIndex],
-          slotCount: barLayout.counts[series.xAxisIndex] ?? 1,
-          plotRect: layout.plotRect,
-        );
         if (rect.width > 0 && rect.height > 0 && rect.inflate(2).contains(localPosition)) {
           return series.xAxisIndex;
         }
       } else if (series is LineSeriesOption) {
-        final Offset point = Offset(xAxis.xOf(dataIndex), yAxis.yOf(animated));
+        final double plottedValue = stacked ? stackedValue!.top : animated;
+        final Offset point = Offset(xAxis.xOf(dataIndex), yAxis.yOf(plottedValue));
         final double hitRadius = math.max(series.symbolSize + 6, 14);
         if (point.dy >= layout.plotRect.top - hitRadius &&
             point.dy <= layout.plotRect.bottom + hitRadius &&

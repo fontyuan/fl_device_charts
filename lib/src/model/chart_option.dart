@@ -453,6 +453,7 @@ sealed class SeriesOption {
     this.xAxisIndex = 0,
     this.yAxisIndex = 0,
     this.zIndex = 0,
+    this.stack,
     this.label = const LabelOption(),
   });
 
@@ -483,6 +484,10 @@ sealed class SeriesOption {
   /// 只影响绘制层叠，不影响图例、Tooltip 顺序、柱状槽位与柱宽。
   final int zIndex;
 
+  /// 堆叠分组标识；同类型、同 X/Y 轴且相同非空 `stack` 的系列按声明顺序堆叠。
+  /// 为 null 或空字符串时不堆叠。
+  final String? stack;
+
   /// 数据标签配置；默认关闭。
   final LabelOption label;
 }
@@ -498,6 +503,7 @@ final class LineSeriesOption extends SeriesOption {
     super.xAxisIndex,
     super.yAxisIndex,
     super.zIndex,
+    super.stack,
     super.label,
     this.lineWidth = 2,
     this.smooth = false,
@@ -538,6 +544,7 @@ final class BarSeriesOption extends SeriesOption {
     super.xAxisIndex,
     super.yAxisIndex,
     super.zIndex,
+    super.stack,
     super.label,
     this.barWidth,
     this.barRadius = 0,

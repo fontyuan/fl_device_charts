@@ -199,6 +199,62 @@ class _DemoPageState extends State<DemoPage> {
         ],
       );
 
+  static const ChartOption _stackedBarOption = ChartOption(
+    xAxes: <CategoryAxisOption>[
+      CategoryAxisOption(data: <String>['1月', '2月', '3月', '4月', '5月']),
+    ],
+    series: <SeriesOption>[
+      BarSeriesOption(
+        name: '直营',
+        data: <num>[120, 140, -30, 110, 150],
+        stack: 'channel',
+        barRadius: 6,
+      ),
+      BarSeriesOption(
+        name: '加盟',
+        data: <num>[80, -20, 60, 90, -40],
+        stack: 'channel',
+        barRadius: 6,
+      ),
+      BarSeriesOption(
+        name: '其他',
+        data: <num>[30, 25, 15, -25, 20],
+        stack: 'channel',
+        barRadius: 6,
+      ),
+    ],
+  );
+
+  static const ChartOption _stackedLineOption = ChartOption(
+    xAxes: <CategoryAxisOption>[
+      CategoryAxisOption(data: <String>['1月', '2月', '3月', '4月', '5月', '6月']),
+    ],
+    yAxes: <ValueAxisOption>[ValueAxisOption(min: 0)],
+    series: <SeriesOption>[
+      LineSeriesOption(
+        name: '线上',
+        data: <num>[120, 132, 140, 150, 160, 170],
+        stack: 'channel',
+        area: true,
+        smooth: true,
+      ),
+      LineSeriesOption(
+        name: '门店',
+        data: <num>[80, 85, 92, 88, 96, 104],
+        stack: 'channel',
+        area: true,
+        smooth: true,
+      ),
+      LineSeriesOption(
+        name: '批发',
+        data: <num>[40, 46, 42, 50, 48, 56],
+        stack: 'channel',
+        area: true,
+        smooth: true,
+      ),
+    ],
+  );
+
   static const ChartOption _dualAxisOption = ChartOption(
     xAxes: <CategoryAxisOption>[
       CategoryAxisOption(
@@ -354,6 +410,18 @@ class _DemoPageState extends State<DemoPage> {
             title: '正负柱状图',
             subtitle: '自定义图例图形（柱状图标）、自定义 Tooltip 内容；柱体默认直角（barRadius 默认 0），柱状图自动包含 0 基线',
             child: ChartView(option: _barOption, height: 280),
+          ),
+          const SizedBox(height: 16),
+          const _ChartCard(
+            title: '堆叠柱状图（stack）',
+            subtitle: '三个系列共享 stack: channel：正值向上、负值向下分别累加；同组共用一个槽位，只有最外端圆角，内部段直角；Tooltip 显示原始值',
+            child: ChartView(option: _stackedBarOption, height: 300),
+          ),
+          const SizedBox(height: 16),
+          const _ChartCard(
+            title: '堆叠折线 + 面积（stack + area）',
+            subtitle: '同组系列从下往上累加；面积填充到前序同号累计线形成层带；Tooltip 显示系列自身原始值',
+            child: ChartView(option: _stackedLineOption, height: 300),
           ),
           const SizedBox(height: 16),
           const _ChartCard(

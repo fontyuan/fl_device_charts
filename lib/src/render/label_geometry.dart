@@ -161,6 +161,29 @@ class LabelGeometry {
   ///
   /// `animatedValue == 0` 时得到零基线处零高度矩形；
   /// `bandStep <= 0` / `slotCount <= 0` / `barWidth <= 0` / 轴为空时返回 [Rect.zero]。
+  /// [barWidthOverride] 用于堆叠组统一组内柱宽（见 [BarSlotLayout.barWidths]）。
+  static ({double barWidth, double centerX})? _barSlotGeometry({
+    required double? requestedBarWidth,
+    required XAxisLayout xAxis,
+    required int dataIndex,
+    required int slot,
+    required int slotCount,
+  }) {
+    final double bandStep = xAxis.bandStep;
+    if (xAxis.totalCount <= 0 || bandStep <= 0 || slotCount <= 0) {
+      return null;
+    }
+    final double defaultWidth = bandStep * 0.64 / slotCount;
+    final double maxWidth = bandStep * 0.8 / slotCount;
+    final double barWidth = math.min(requestedBarWidth ?? defaultWidth, maxWidth);
+    if (barWidth <= 0) {
+      return null;
+    }
+    final double groupWidth = barWidth * slotCount;
+    final double centerX = xAxis.xOf(dataIndex) - groupWidth / 2 + barWidth * (slot + 0.5);
+    return (barWidth: barWidth, centerX: centerX);
+  }
+
   static Rect barRect({
     required BarSeriesOption series,
     required int dataIndex,
@@ -171,24 +194,60 @@ class LabelGeometry {
     required int slot,
     required int slotCount,
     required Rect plotRect,
+    double? barWidthOverride,
   }) {
-    final double bandStep = xAxis.bandStep;
-    if (xAxis.totalCount <= 0 || bandStep <= 0 || slotCount <= 0) {
+    final ({double barWidth, double centerX})? geometry = _barSlotGeometry(
+      requestedBarWidth: barWidthOverride ?? series.barWidth,
+      xAxis: xAxis,
+      dataIndex: dataIndex,
+      slot: slot,
+      slotCount: slotCount,
+    );
+    if (geometry == null) {
       return Rect.zero;
     }
-    final double defaultWidth = bandStep * 0.64 / slotCount;
-    final double maxWidth = bandStep * 0.8 / slotCount;
-    final double barWidth = math.min(series.barWidth ?? defaultWidth, maxWidth);
-    if (barWidth <= 0) {
-      return Rect.zero;
-    }
-    final double groupWidth = barWidth * slotCount;
-    final double centerX = xAxis.xOf(dataIndex) - groupWidth / 2 + barWidth * (slot + 0.5);
+    final double barWidth = geometry.barWidth;
+    final double centerX = geometry.centerX;
     final double zeroY = yAxis.yOf(0).clamp(plotRect.top, plotRect.bottom).toDouble();
     double valueY = yAxis.yOf(animatedValue).clamp(plotRect.top, plotRect.bottom).toDouble();
     valueY = zeroY + (valueY - zeroY) * visibilityFactor;
     final double top = math.min(zeroY, valueY);
     final double bottom = math.max(zeroY, valueY);
+    return Rect.fromLTRB(centerX - barWidth / 2, top, centerX + barWidth / 2, bottom);
+  }
+
+  /// 堆叠柱体中一段柱体的矩形（画布坐标）。
+  ///
+  /// [baseValue]/[topValue] 为已经计入当前动画与显隐因子的堆叠基线与累计值，
+  /// 因此不再二次乘显隐因子；柱宽/槽位公式与 [barRect] 相同。
+  static Rect stackedBarRect({
+    required BarSeriesOption series,
+    required int dataIndex,
+    required double baseValue,
+    required double topValue,
+    required XAxisLayout xAxis,
+    required YAxisLayout yAxis,
+    required int slot,
+    required int slotCount,
+    required Rect plotRect,
+    double? barWidthOverride,
+  }) {
+    final ({double barWidth, double centerX})? geometry = _barSlotGeometry(
+      requestedBarWidth: barWidthOverride ?? series.barWidth,
+      xAxis: xAxis,
+      dataIndex: dataIndex,
+      slot: slot,
+      slotCount: slotCount,
+    );
+    if (geometry == null) {
+      return Rect.zero;
+    }
+    final double barWidth = geometry.barWidth;
+    final double centerX = geometry.centerX;
+    final double baseY = yAxis.yOf(baseValue).clamp(plotRect.top, plotRect.bottom).toDouble();
+    final double topY = yAxis.yOf(topValue).clamp(plotRect.top, plotRect.bottom).toDouble();
+    final double top = math.min(baseY, topY);
+    final double bottom = math.max(baseY, topY);
     return Rect.fromLTRB(centerX - barWidth / 2, top, centerX + barWidth / 2, bottom);
   }
 
