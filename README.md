@@ -15,6 +15,7 @@ A lightweight, dependency-free chart package for Flutter with an ECharts-like de
 **What's new in 0.3.0:**
 
 - Line, bar and combination charts
+- **Stacked line and bar series via `stack`**: same-kind series with the same `xAxisIndex`, `yAxisIndex` and non-empty `stack` id accumulate in declaration order; positive and negative values stack separately (`samesign`); stacked line `area` fills down to the previous cumulative line of the same sign; stacked bars share one bar slot per group and only the outermost segment is rounded; Tooltip and data labels keep raw series values
 - **Dual Y axes (left / right) and dual X axes (bottom / top)**: every Y axis has its own ticks, range and `splitLine`; every X axis can have its own categories and band width; series bind to axes through `xAxisIndex` / `yAxisIndex`; a tap selects a single X axis, so only one axisPointer and one Tooltip group appear; dual Y axes keep their tick ranges fixed when legend toggles series (ECharts style), while a single Y axis rescales from its visible series
 - **Data labels** for lines and bars, off by default; default text is the raw value string, with series-level `formatter` (plain text) and `builder` (custom Widget such as text + icon); positions, styles and `hideOverlap` are configurable
 - **Line point shapes via `symbolShape`**: circle / square / triangle / diamond; defaults to circle; the legend and axisPointer highlight follow the series symbol by default, while `legendIconShape` / `LegendOption.iconShape` explicitly override the legend
@@ -205,6 +206,7 @@ Axis rules:
 | `yAxisIndex` | `int` | `0` | Index of the bound Y axis in `yAxes` |
 | `zIndex` | `int` | `0` | Series painting layer; larger draws on top; ties use declaration order |
 | `label` | `LabelOption` | off | Data label configuration (see below) |
+| `stack` | `String?` | `null` | Non-empty stack id; same-kind series on the same X/Y axes with the same id stack together |
 
 ```dart
 const LineSeriesOption(
@@ -218,6 +220,7 @@ const LineSeriesOption(
   symbolSize: 6,
   symbolShape: LegendIconShape.diamond, // point shape; null means circle; legend follows this unless overridden
   area: false,       // area fill (14% opacity)
+  stack: null,       // non-empty id stacks same-kind series on the same axes
   zIndex: 0,
 );
 
@@ -228,6 +231,7 @@ const BarSeriesOption(
   yAxisIndex: 0,
   barWidth: null,    // defaults to bound X axis band width and the bar series count on that axis
   barRadius: 0,      // default 0 (square corners); set e.g. 4 for rounded positive tops / negative bottoms
+  stack: null,       // non-empty id stacks bars from the same axes into one slot
   zIndex: 0,
 );
 ```
@@ -241,6 +245,7 @@ Data and drawing rules:
 - Auto Y axis ranges include the zero baseline by default for both line and bar series (unless an explicit `min` / `max` replaces that side).
 - Bars have square corners by default (`barRadius` defaults to `0`); set `barRadius` on the series to round positive bar tops and negative bar bottoms.
 - Multiple series take colors from `kDefaultSeriesColors` (ECharts nine-color palette).
+- **Stacking (`stack`)**: only series of the same kind (`LineSeriesOption` with `LineSeriesOption`, `BarSeriesOption` with `BarSeriesOption`) sharing the same `xAxisIndex`, `yAxisIndex` and non-empty `stack` value form a group; declaration order is bottom-to-top stack order. Positive and negative values accumulate separately (`samesign`); `null` / non-finite points stay gaps and contribute 0 to later series. Stacked line `area` fills between a series' cumulative line and the previous same-sign cumulative line (the first fills down to 0); smooth curves are supported. Stacked bars share one slot per group on an X axis, and only the outermost segment per category is rounded using its own `barRadius` (positive topmost top / negative bottommost bottom); internal joints are square. Y axis ranges use per-category cumulative positive/negative totals; Tooltip, data labels and `ChartLabelData.value` remain raw values.
 - `zIndex` only affects series painting layers (a series' area, line, symbols and Canvas text labels are painted together as one layer). It does not affect legend or Tooltip order, bar slots or widths, and does not order axes, grid lines or the crosshair.
 
 ### Data labels (LabelOption)
@@ -622,7 +627,7 @@ Every public class and field has Chinese dartdoc comments visible on hover in yo
 ## Known Limitations
 
 - Chart types: line / bar / combination only — no pie, radar, scatter, candlestick, etc.
-- No stacked bars, stacked areas, `markLine` or `markPoint`.
+- No `markLine` or `markPoint`.
 - Axis count: at most 2 X axes (bottom / top) and 2 Y axes (left / right); no further axes, axis `offset` or X axis names; conflicting positions throw `ArgumentError`.
 - The two Y axes are not forced to align ticks: each value axis draws its own `splitLine` (can be turned off per axis), with no automatic grid alignment. Auto headroom extends auto bounds that land exactly on extrema (including zero-inclusive axes at the top); explicit min/max bounds are not padded.
 - The two X axes are independent category axes: when their category counts differ, data points do not align; there is no shared-position dual-label axis mode. A tap selects only one X axis at a time (the hit series' axis, otherwise the axis with the nearest category center), so only one axisPointer and Tooltip group are shown.
@@ -663,18 +668,20 @@ Every public class and field has Chinese dartdoc comments visible on hover in yo
 ```bash
 flutter pub get             # use flutter pub get --offline if your mirror is restricted
 flutter analyze             # expected: No issues found!
-flutter test                # currently 103 tests: algorithms, layout, dual axes, labels, symbols, zIndex, interaction
+flutter test                # currently 113 tests: algorithms, layout, dual axes, labels, symbols, zIndex, stacking, interaction
 
 cd example
 flutter pub get
 flutter analyze
-flutter test                # example smoke test: 6 charts render, legend toggle, theme toggle
+flutter test                # example smoke test: 8 charts render, legend toggle, theme toggle
 ```
 
 `example/` is a runnable demo project (`flutter run -d chrome` / `flutter run -d windows`) containing:
 
 - Line + bar combination (animations, dataZoom, legend icons, default Tooltip, smooth curve)
 - Positive / negative bars (custom legend icon, custom Tooltip, default square corners)
+- Stacked bars (positive/negative channels, shared slots, outer-only rounded corners, raw Tooltip values)
+- Stacked lines + areas (cumulative same-sign bands, smooth curves)
 - Dual Y axes + dual X axes (left/right value axes, single selected axisPointer/Tooltip group, fixed Y ticks on legend toggle)
 - Data labels (text `formatter` + Widget `builder` with icon, positions, `hideOverlap`, labels follow legend visibility)
 - Line point shapes (`symbolShape`, four built-in shapes; legend and axisPointer highlight follow the series symbol)
@@ -697,6 +704,7 @@ fl_device_charts/
 │       ├── core/scale.dart                   # BandScale / LinearScale utilities
 │       ├── render/chart_layout.dart          # computeChartLayout: shared plotRect + per-axis X/Y layouts and windows
 │       ├── render/axis_transition.dart       # AxisTransition: Y-axis range interpolation, instant-switch detection and crossfade state
+│       ├── render/series_stack.dart          # internal: stack grouping and animated cumulative value resolver
 │       ├── render/zoom_window.dart           # internal: shared dataZoom normalization used by layout and ChartView (not exported)
 │       ├── render/label_geometry.dart        # internal: animation interpolation / label geometry / bar rect / hideOverlap (not exported)
 │       ├── render/label_assembly.dart        # internal: shared visible-label item assembly for Canvas text and Widget labels (not exported)

@@ -6,6 +6,12 @@
 
 ### 新增
 
+- 通过 `SeriesOption.stack`（`String?`，默认 `null`；`null` / 空字符串不堆叠）支持堆叠折线与堆叠柱状图：同类型、同 `xAxisIndex` / `yAxisIndex` 且同非空 `stack` 值的系列按声明顺序组成一组；折线与柱状不混堆
+  - 正值与负值分别累计（ECharts `samesign` 语义）；`null` / 非有限点保持断点并对后续系列贡献 0
+  - 堆叠折线 `area: true` 时填充在该系列累计线与同组前序同号累计线之间（第一个系列填充到 0），支持平滑曲线
+  - 堆叠柱在同一 X 轴上每组共享一个槽位；每个类目只有最外段按自身 `barRadius` 圆角
+  - Y 轴范围按每个类目正 / 负累计总和的极值计算；Tooltip、数据标签与 `ChartLabelData.value` 保持原始值
+- 示例新增堆叠柱状图与堆叠折线 + 面积演示
 - Tooltip 关闭行为：`TooltipDismissMode`（`tapOutside` / `alwaysShow`）与 `TooltipOption.dismissMode`，默认 `TooltipDismissMode.tapOutside`
   - `tapOutside` 用 `TapRegion` 包住 Tooltip 卡片：点击卡片内部保持显示；在卡片外任意位置按下指针（绘图区留白、图例、滑块、其它组件、AppBar）都会隐藏 Tooltip 并清空十字线与高亮点。点击另一绘图区数据点会关闭旧 Tooltip 并为新命中打开新 Tooltip
   - `alwaysShow` 保持 Tooltip 显示，直到下一次点击绘图区或 `TooltipOption.show` 变为 false；平移与滑块操作不会清空激活选中。两种模式下卡片都会吸收落在自身的点击

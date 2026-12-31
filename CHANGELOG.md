@@ -6,6 +6,12 @@ English | [简体中文](CHANGELOG.zh-CN.md)
 
 ### Added
 
+- Stacked line and bar series via `SeriesOption.stack` (`String?`, default `null`; `null` / empty string does not stack): same-kind series sharing `xAxisIndex`, `yAxisIndex` and a non-empty `stack` id form a group in declaration order; line and bar series never stack together
+  - Positive and negative values accumulate separately (ECharts `samesign`); `null` / non-finite points stay gaps and contribute 0 to later series
+  - Stacked lines with `area: true` fill between their cumulative line and the previous same-sign cumulative line (first series down to 0), including smooth curves
+  - Stacked bars share one bar slot per group on an X axis; only the outermost segment per category is rounded using its own `barRadius`
+  - Y axis ranges use per-category cumulative positive/negative totals; Tooltip, data labels and `ChartLabelData.value` keep raw series values
+- Stacked bar and stacked line + area demos in the example app
 - Tooltip dismiss behavior: `TooltipDismissMode` (`tapOutside` / `alwaysShow`) and `TooltipOption.dismissMode`, default `TooltipDismissMode.tapOutside`
   - `tapOutside` wraps the Tooltip card in a `TapRegion`: tapping the card keeps the Tooltip; any pointer-down outside the card (plot margins, legend, slider, other widgets, app bar) hides it and clears the crosshair and highlights. Tapping another plot point closes the old Tooltip and opens a new one for that hit
   - `alwaysShow` keeps the Tooltip displayed until the next plot tap or `TooltipOption.show` becomes false; panning and slider interactions keep the active selection. The card still absorbs taps on itself in both modes

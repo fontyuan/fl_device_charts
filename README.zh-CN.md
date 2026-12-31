@@ -15,6 +15,7 @@
 **0.3.0 新增：**
 
 - 折线图、柱状图及二者组合图
+- **通过 `stack` 支持堆叠折线与堆叠柱状图**：同类型、同 X/Y 轴、同非空 `stack` 值的系列按声明顺序累计；正值与负值分别累计（ECharts `samesign` 语义）；堆叠折线 `area: true` 填充到前序同号累计线形成层带；堆叠柱同组共享一个槽位且只圆最外端；Tooltip 与数据标签保持展示系列原始值
 - **双 Y 轴（左 / 右）与双 X 轴（底 / 顶）**：每条 Y 轴独立刻度、独立范围与独立 `splitLine`；每条 X 轴可拥有独立类目与带宽；系列通过 `xAxisIndex` / `yAxisIndex` 绑定到轴；点击时只选中一条 X 轴，因此只出现一条 axisPointer 与一个 Tooltip 分组；双 Y 轴时切换图例不改变刻度范围（与 ECharts 一致），单 Y 轴时按可见系列重算
 - **数据标签**：折线与柱状均可显示标签，默认关闭；默认文本为原始数值字符串，支持系列级 `formatter`（纯文本）与 `builder`（带图标等自定义 Widget）；支持位置、样式、`hideOverlap`
 - **折线数据点形状 `symbolShape`**：圆 / 方 / 三角 / 菱形，默认圆形；图例与 axisPointer 高亮点默认跟随系列的 symbol，可用 `legendIconShape` / `LegendOption.iconShape` 显式覆盖图例
@@ -205,6 +206,7 @@ const ValueAxisOption(
 | `yAxisIndex` | `int` | `0` | 绑定的 Y 轴索引（`yAxes` 中的位置） |
 | `zIndex` | `int` | `0` | 系列绘制层级，值越大越在上层；同值按声明顺序 |
 | `label` | `LabelOption` | 关闭 | 数据标签配置（见下节） |
+| `stack` | `String?` | `null` | 非空堆叠 id；同类型、同 X/Y 轴且同 id 的系列堆叠在一起 |
 
 ```dart
 const LineSeriesOption(
@@ -218,6 +220,7 @@ const LineSeriesOption(
   symbolSize: 6,
   symbolShape: LegendIconShape.diamond, // 数据点形状；null 为圆；图例默认跟随该形状，可显式覆盖
   area: false,       // 面积填充（14% 透明度）
+  stack: null,       // 非空 id 表示同类型、同轴系列堆叠
   zIndex: 0,
 );
 
@@ -228,6 +231,7 @@ const BarSeriesOption(
   yAxisIndex: 0,
   barWidth: null,    // 默认按所绑 X 轴带宽与该轴柱状系列数量自动计算
   barRadius: 0,      // 默认 0（直角）；设置如 4 则正值圆顶部、负值圆底部
+  stack: null,       // 非空 id 时同轴柱状系列共用同一槽位并堆叠
   zIndex: 0,
 );
 ```
@@ -241,6 +245,7 @@ const BarSeriesOption(
 - 折线与柱状的自动 Y 轴范围默认包含 0 基线（除非该侧被显式 `min` / `max` 覆盖）。
 - 柱体默认直角（`barRadius` 默认 `0`）；需要圆角时请显式设置 `barRadius`，正值圆顶部、负值圆底部。
 - 多系列默认按 `kDefaultSeriesColors`（ECharts 九色调色板）依次取色。
+- **堆叠（`stack`）**：只有同类型（`LineSeriesOption` 与 `LineSeriesOption`、`BarSeriesOption` 与 `BarSeriesOption`）且 `xAxisIndex`、`yAxisIndex` 与非空 `stack` 值都相同的系列才属于同一组；组内按声明顺序自下而上堆叠。正值与负值分别累计（`samesign`）；`null` / 非有限点仍是该系列自身的断点，并对后续系列贡献 0。堆叠折线 `area: true` 时填充在该系列累计线与同组前序同号累计线之间（第一个系列填充到 0），支持平滑曲线。堆叠柱在同一 X 轴上每组共享一个槽位，每个类目只有最外段圆角（正值最高段顶部 / 负值最低段底部，取该段自身 `barRadius`），内部接缝始终直角。Y 轴范围按每个类目正 / 负累计总和的极值计算；Tooltip、数据标签与 `ChartLabelData.value` 仍使用原始值。
 - `zIndex` 只影响系列绘制层叠（同一系列的面积、折线、数据点与 Canvas 文本标签作为一层一起绘制）；不影响图例、Tooltip 顺序、柱状槽位与柱宽，也不参与坐标轴 / 网格 / 十字线排序。
 
 ### 数据标签（LabelOption）
@@ -622,7 +627,7 @@ kDefaultSeriesColors, chartYLabelGap, chartXLabelGap, chartAxisNameGap
 ## 已知限制
 
 - 图表类型：仅折线 / 柱状 / 组合；不含饼图、雷达、散点、K 线等。
-- 不支持堆叠柱、堆叠面积、`markLine` / `markPoint`。
+- 不支持 `markLine` / `markPoint`。
 - 轴数量：最多 2 条 X（底 / 顶各一）与 2 条 Y（左 / 右各一）；不支持更多轴、轴 `offset` 或 X 轴名称；两条轴位置冲突会抛 `ArgumentError`。
 - 双 Y 轴不强制刻度对齐：每条 Y 轴各自绘制自己的 `splitLine`（可单独关闭），不做自动对齐两轴网格线。自动留白会扩展恰好落在极值上的自动边界（包含 0 的轴同样在顶部留白）；显式 `min` / `max` 不额外扩展。
 - 双 X 轴为各自独立的类目轴：两条轴类目数不同时数据点位置不对齐；没有共享类目位置的双标签轴模式。一次点击只选中一条 X 轴（命中系列所在轴，否则为类目中心最近的轴），只显示一条 axisPointer 与一个 Tooltip 分组。
@@ -663,18 +668,20 @@ kDefaultSeriesColors, chartYLabelGap, chartXLabelGap, chartAxisNameGap
 ```bash
 flutter pub get             # 若本机镜像源受限，改用 flutter pub get --offline
 flutter analyze             # 期望：No issues found!
-flutter test                # 当前 103 项测试：算法、布局、双轴、数据标签、symbol、zIndex、交互
+flutter test                # 当前 113 项测试：算法、布局、双轴、数据标签、symbol、zIndex、堆叠、交互
 
 cd example
 flutter pub get
 flutter analyze
-flutter test                # example 冒烟测试：6 张图渲染、图例切换、主题切换
+flutter test                # example 冒烟测试：8 张图渲染、图例切换、主题切换
 ```
 
 `example/` 是可直接运行的示例工程（如 `flutter run -d chrome` / `flutter run -d windows`），包含：
 
 - 折线 + 柱状组合图（动画、dataZoom、图例图形、默认 Tooltip、平滑曲线）
 - 正负柱状图（自定义图例图标、自定义 Tooltip、默认直角柱体）
+- 堆叠柱状图（正负两个方向、共享槽位、仅最外端圆角、Tooltip 展示原始值）
+- 堆叠折线 + 面积（同号累计层带、平滑曲线）
 - 双 Y 轴 + 双 X 轴（左右不同量级轴、单条选中 X 轴的 axisPointer / Tooltip、图例切换时 Y 轴刻度保持固定）
 - 数据标签（文本 `formatter` + 带图标 Widget `builder`、位置、`hideOverlap`、标签随图例显隐更新）
 - 折线数据点形状（`symbolShape` 四种内置形状；图例与 axisPointer 高亮点默认跟随系列 symbol）
@@ -697,6 +704,7 @@ fl_device_charts/
 │       ├── core/scale.dart                   # BandScale / LinearScale 数学工具
 │       ├── render/chart_layout.dart          # computeChartLayout：共享绘图区 + 各 X/Y 轴布局 + 可见窗口
 │       ├── render/axis_transition.dart       # AxisTransition：Y 轴值域插值、刻度即时切换判定与交叉淡化状态
+│       ├── render/series_stack.dart          # 内部：堆叠分组与动画累计值解析
 │       ├── render/zoom_window.dart           # 内部：布局与 ChartView 共用的 dataZoom 归一化（不导出）
 │       ├── render/label_geometry.dart        # 内部：动画插值 / 标签几何 / 柱体矩形 / hideOverlap（不导出）
 │       ├── render/label_assembly.dart        # 内部：Canvas 文本与 Widget 标签共用的可见标签项装配（不导出）
