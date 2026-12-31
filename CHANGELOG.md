@@ -34,6 +34,7 @@ English | [简体中文](CHANGELOG.zh-CN.md)
 
 ### Fixed
 
+- Stacked legend hide/show no longer makes upper lines shoot outside the plot: charts containing stacked series synchronize the visibility animation (2× `legendAnimationDuration`, `easeInOutCubic`) with the Y-axis range transition, so stacked geometry and axis range interpolate on the same curve
 - Rapid consecutive legend toggles no longer make the Y-axis transition jump: a new transition starts from the currently rendered interpolated layout and captures the currently visible tick/grid layers (including immediate-switch ticks pinned at target positions and the crossfade opacities), fading those layers out from their current positions while the new target fades in
 - Tapping the Tooltip card in `TooltipDismissMode.alwaysShow` no longer passes through to the chart and selects another data point; the card absorbs taps in both dismiss modes
 - Single-Y-axis fallback to all bound series now happens only when every bound series is hidden; a visible series with no finite values keeps the empty axis range `0..1` instead of borrowing hidden series data

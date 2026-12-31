@@ -245,7 +245,7 @@ const BarSeriesOption(
 - 折线与柱状的自动 Y 轴范围默认包含 0 基线（除非该侧被显式 `min` / `max` 覆盖）。
 - 柱体默认直角（`barRadius` 默认 `0`）；需要圆角时请显式设置 `barRadius`，正值圆顶部、负值圆底部。
 - 多系列默认按 `kDefaultSeriesColors`（ECharts 九色调色板）依次取色。
-- **堆叠（`stack`）**：只有同类型（`LineSeriesOption` 与 `LineSeriesOption`、`BarSeriesOption` 与 `BarSeriesOption`）且 `xAxisIndex`、`yAxisIndex` 与非空 `stack` 值都相同的系列才属于同一组；组内按声明顺序自下而上堆叠。正值与负值分别累计（`samesign`）；`null` / 非有限点仍是该系列自身的断点，并对后续系列贡献 0。堆叠折线 `area: true` 时填充在该系列累计线与同组前序同号累计线之间（第一个系列填充到 0），支持平滑曲线。堆叠柱在同一 X 轴上每组共享一个槽位，每个类目只有最外段圆角（正值最高段顶部 / 负值最低段底部，取该段自身 `barRadius`），内部接缝始终直角。Y 轴范围按每个类目正 / 负累计总和的极值计算；Tooltip、数据标签与 `ChartLabelData.value` 仍使用原始值。
+- **堆叠（`stack`）**：只有同类型（`LineSeriesOption` 与 `LineSeriesOption`、`BarSeriesOption` 与 `BarSeriesOption`）且 `xAxisIndex`、`yAxisIndex` 与非空 `stack` 值都相同的系列才属于同一组；组内按声明顺序自下而上堆叠。正值与负值分别累计（`samesign`）；`null` / 非有限点仍是该系列自身的断点，并对后续系列贡献 0。堆叠折线 `area: true` 时填充在该系列累计线与同组前序同号累计线之间（第一个系列填充到 0），支持平滑曲线。堆叠柱在同一 X 轴上每组共享一个槽位，每个类目只有最外段圆角（正值最高段顶部 / 负值最低段底部，取该段自身 `barRadius`），内部接缝始终直角。Y 轴范围按每个类目正 / 负累计总和的极值计算；Tooltip、数据标签与 `ChartLabelData.value` 仍使用原始值。含堆叠系列的图表中，图例显隐动画使用与 Y 轴范围过渡相同的 **2× `legendAnimationDuration` + `easeInOutCubic`**，使堆叠几何与坐标轴范围同步变化，隐藏/恢复底部系列时上层折线不会冲出绘图区。
 - `zIndex` 只影响系列绘制层叠（同一系列的面积、折线、数据点与 Canvas 文本标签作为一层一起绘制）；不影响图例、Tooltip 顺序、柱状槽位与柱宽，也不参与坐标轴 / 网格 / 十字线排序。
 
 ### 数据标签（LabelOption）
@@ -668,7 +668,7 @@ kDefaultSeriesColors, chartYLabelGap, chartXLabelGap, chartAxisNameGap
 ```bash
 flutter pub get             # 若本机镜像源受限，改用 flutter pub get --offline
 flutter analyze             # 期望：No issues found!
-flutter test                # 当前 113 项测试：算法、布局、双轴、数据标签、symbol、zIndex、堆叠、交互
+flutter test                # 当前 114 项测试：算法、布局、双轴、数据标签、symbol、zIndex、堆叠、交互
 
 cd example
 flutter pub get

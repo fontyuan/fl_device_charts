@@ -245,7 +245,7 @@ Data and drawing rules:
 - Auto Y axis ranges include the zero baseline by default for both line and bar series (unless an explicit `min` / `max` replaces that side).
 - Bars have square corners by default (`barRadius` defaults to `0`); set `barRadius` on the series to round positive bar tops and negative bar bottoms.
 - Multiple series take colors from `kDefaultSeriesColors` (ECharts nine-color palette).
-- **Stacking (`stack`)**: only series of the same kind (`LineSeriesOption` with `LineSeriesOption`, `BarSeriesOption` with `BarSeriesOption`) sharing the same `xAxisIndex`, `yAxisIndex` and non-empty `stack` value form a group; declaration order is bottom-to-top stack order. Positive and negative values accumulate separately (`samesign`); `null` / non-finite points stay gaps and contribute 0 to later series. Stacked line `area` fills between a series' cumulative line and the previous same-sign cumulative line (the first fills down to 0); smooth curves are supported. Stacked bars share one slot per group on an X axis, and only the outermost segment per category is rounded using its own `barRadius` (positive topmost top / negative bottommost bottom); internal joints are square. Y axis ranges use per-category cumulative positive/negative totals; Tooltip, data labels and `ChartLabelData.value` remain raw values.
+- **Stacking (`stack`)**: only series of the same kind (`LineSeriesOption` with `LineSeriesOption`, `BarSeriesOption` with `BarSeriesOption`) sharing the same `xAxisIndex`, `yAxisIndex` and non-empty `stack` value form a group; declaration order is bottom-to-top stack order. Positive and negative values accumulate separately (`samesign`); `null` / non-finite points stay gaps and contribute 0 to later series. Stacked line `area` fills between a series' cumulative line and the previous same-sign cumulative line (the first fills down to 0); smooth curves are supported. Stacked bars share one slot per group on an X axis, and only the outermost segment per category is rounded using its own `barRadius` (positive topmost top / negative bottommost bottom); internal joints are square. Y axis ranges use per-category cumulative positive/negative totals; Tooltip, data labels and `ChartLabelData.value` remain raw values. On charts containing stacked series, the legend visibility animation uses the same 2× `legendAnimationDuration` + `easeInOutCubic` timing as the Y-axis range transition so stacked geometry moves in sync with the axis range and upper lines never leave the plot during hide/show.
 - `zIndex` only affects series painting layers (a series' area, line, symbols and Canvas text labels are painted together as one layer). It does not affect legend or Tooltip order, bar slots or widths, and does not order axes, grid lines or the crosshair.
 
 ### Data labels (LabelOption)
@@ -668,7 +668,7 @@ Every public class and field has Chinese dartdoc comments visible on hover in yo
 ```bash
 flutter pub get             # use flutter pub get --offline if your mirror is restricted
 flutter analyze             # expected: No issues found!
-flutter test                # currently 113 tests: algorithms, layout, dual axes, labels, symbols, zIndex, stacking, interaction
+flutter test                # currently 114 tests: algorithms, layout, dual axes, labels, symbols, zIndex, stacking, interaction
 
 cd example
 flutter pub get

@@ -40,16 +40,32 @@ _RecordingCanvas _paint(ChartPainter painter) {
   return canvas;
 }
 
-Widget _wrap(ChartOption option) {
+Widget _wrap(
+  ChartOption option, {
+  Duration legendAnimationDuration = const Duration(milliseconds: 250),
+}) {
   return MaterialApp(
     home: Scaffold(
-      body: Center(child: SizedBox(width: 360, child: ChartView(option: option, height: 280))),
+      body: Center(
+        child: SizedBox(
+          width: 360,
+          child: ChartView(
+            option: option,
+            height: 280,
+            legendAnimationDuration: legendAnimationDuration,
+          ),
+        ),
+      ),
     ),
   );
 }
 
-Future<void> _pump(WidgetTester tester, ChartOption option) async {
-  await tester.pumpWidget(_wrap(option));
+Future<void> _pump(
+  WidgetTester tester,
+  ChartOption option, {
+  Duration legendAnimationDuration = const Duration(milliseconds: 250),
+}) async {
+  await tester.pumpWidget(_wrap(option, legendAnimationDuration: legendAnimationDuration));
   await tester.pumpAndSettle();
 }
 
@@ -386,6 +402,65 @@ void main() {
           .map((Text t) => t.data ?? '');
       expect(texts, containsAll(<String>['20', '40']));
       expect(texts, isNot(contains('60')));
+    });
+
+    testWidgets('stacked legend hide/show keeps upper lines inside the synchronized Y range',
+        (WidgetTester tester) async {
+      const ChartOption option = ChartOption(
+        xAxes: axes,
+        yAxes: <ValueAxisOption>[ValueAxisOption(min: 0)],
+        series: <SeriesOption>[
+          LineSeriesOption(name: '底', data: <num>[120, 170], stack: 's', area: true),
+          LineSeriesOption(name: '中', data: <num>[80, 104], stack: 's', area: true),
+          LineSeriesOption(name: '顶', data: <num>[40, 56], stack: 's', area: true),
+        ],
+      );
+      await _pump(
+        tester,
+        option,
+        legendAnimationDuration: const Duration(milliseconds: 200),
+      );
+
+      void expectTopInsideRange(ChartPainter painter) {
+        final SeriesStackResolver resolver = SeriesStackResolver(
+          option: painter.option,
+          fromData: painter.fromData,
+          progress: painter.animation?.value ?? 1,
+          visibility: painter.visibility,
+        );
+        final ValueAxisTicks ticks = painter.layout.yAxes.single.ticks;
+        for (int i = 0; i < 2; i++) {
+          final double top = resolver.resolve(2, i).top;
+          expect(top, lessThanOrEqualTo(ticks.max + 1e-6));
+          expect(top, greaterThanOrEqualTo(ticks.min - 1e-6));
+          final double y = painter.layout.yOf(0, top);
+          expect(y, greaterThanOrEqualTo(painter.layout.plotRect.top - 1e-6));
+          expect(y, lessThanOrEqualTo(painter.layout.plotRect.bottom + 1e-6));
+        }
+      }
+
+      // 隐藏底部堆叠折线：过渡期间上层折线保持在新的 Y 轴范围内。
+      await tester.tap(find.byKey(const ValueKey<String>('fl_device_charts_legend_0')));
+      await tester.pump();
+      expectTopInsideRange(_painterOf(tester));
+      for (int i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+        expectTopInsideRange(_painterOf(tester));
+      }
+      await tester.pumpAndSettle();
+      expectTopInsideRange(_painterOf(tester));
+
+      // 恢复底部堆叠折线：不能因为显隐动画比轴范围过渡快而先冲出绘图区顶边。
+      await tester.tap(find.byKey(const ValueKey<String>('fl_device_charts_legend_0')));
+      await tester.pump();
+      expectTopInsideRange(_painterOf(tester));
+      for (int i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+        expectTopInsideRange(_painterOf(tester));
+      }
+      await tester.pumpAndSettle();
+      expectTopInsideRange(_painterOf(tester));
+      expect(tester.takeException(), isNull);
     });
   });
 }
